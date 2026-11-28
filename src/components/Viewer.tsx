@@ -9,6 +9,7 @@ import PrintPanel from "./PrintPanel";
 import TtsBar from "./TtsBar";
 import { IconChevronLeft, IconChevronRight } from "./Icons";
 import {
+  extractDocumentText,
   loadBaseSizes,
   loadOutline,
   openPdf,
@@ -61,6 +62,7 @@ import {
   readAnnotations,
   saveAnnotations,
   saveFormValues,
+  writeTextFile,
 } from "../lib/tauri";
 
 export type DocHandle = {
@@ -102,6 +104,13 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
   const [pageText, setPageText] = useState(String(Math.max(1, doc.startPage)));
   const [zoom, setZoom] = useState<number | "fit">(doc.startZoom);
   const [mode, setMode] = useState<ViewMode>("single");
+  const [coverSingle, setCoverSingle] = useState(() => {
+    try {
+      return window.localStorage.getItem("voluma:coverSingle") !== "0";
+    } catch {
+      return true;
+    }
+  });
   const [night, setNight] = useState(false);
   const [scalePct, setScalePct] = useState(100);
   const [avail, setAvail] = useState(0);
@@ -162,6 +171,7 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
   const [printBusy, setPrintBusy] = useState(false);
   const [printText, setPrintText] = useState("");
   const [exportBusy, setExportBusy] = useState(false);
+  const [textBusy, setTextBusy] = useState(false);
 
   const toolRef = useRef<AnnotTool>(tool);
   const colorRef = useRef(color);
@@ -204,6 +214,18 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
     [sizes]
   );
 
+  /** 双页模式下当前真正显示的一到两页；封面可选单页优先。 */
+  const viewPages = useMemo(() => {
+    if (mode !== "double") return [page];
+    if (coverSingle) {
+      if (page <= 1) return [1];
+      const base = page % 2 === 0 ? page : page - 1;
+      return [base, base + 1].filter((n) => n <= numPages);
+    }
+    const base = page % 2 === 1 ? page : page - 1;
+    return [base, base + 1].filter((n) => n <= numPages);
+  }, [mode, coverSingle, page, numPages]);
+
   const computeScale = useCallback(() => {
     const availW = Math.max(120, (avail || 900) - 48);
     let cssScale: number;
@@ -213,8 +235,8 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
         if (sizes.size) for (const s of sizes.values()) maxW = Math.max(maxW, s.w);
         cssScale = availW / maxW;
       } else if (mode === "double") {
-        let sum = baseOf(page).w;
-        if (page + 1 <= numPages) sum += baseOf(page + 1).w;
+        let sum = 0;
+        for (const n of viewPages) sum += baseOf(n).w;
         cssScale = (availW - 12) / Math.max(1, sum);
       } else {
         cssScale = availW / Math.max(1, baseOf(page).w);
@@ -223,7 +245,7 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
       cssScale = (zoom / 100) * PDF_TO_CSS;
     }
     return Math.min((MAX_ZOOM / 100) * PDF_TO_CSS, Math.max((MIN_ZOOM / 100) * PDF_TO_CSS, cssScale));
-  }, [avail, zoom, mode, sizes, page, numPages, baseOf]);
+  }, [avail, zoom, mode, sizes, page, numPages, baseOf, viewPages]);
 
   /* ---------- 载入 ---------- */
   useEffect(() => {
@@ -641,6 +663,42 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
     }
   }, [doc.path, doc.name, exportBusy, flushSave, onNotice]);
 
+  /** 把 PDF 文字层按页提取成 .txt，扫描版会明确提示而不是输出空文件。 */
+  const exportText = useCallback(async () => {
+    if (!IS_TAURI || doc.path.startsWith("browser:")) {
+      onNotice("导出纯文本只在桌面版可用");
+      return;
+    }
+    const d = docRef.current;
+    if (!d || numPages === 0) return;
+    if (textBusy) return;
+    setTextBusy(true);
+    try {
+      const sep = doc.path.includes("\\") ? "\\" : "/";
+      const cut = doc.path.lastIndexOf(sep);
+      const dir = cut >= 0 ? doc.path.slice(0, cut + 1) : "";
+      const { save } = await import("@tauri-apps/plugin-dialog");
+      const dest = await save({
+        title: "导出纯文本",
+        defaultPath: `${dir}${doc.name}.txt`,
+        filters: [{ name: "纯文本", extensions: ["txt"] }],
+      });
+      if (typeof dest !== "string") return;
+      const text = await extractDocumentText(d, numPages);
+      if (!text.trim()) {
+        onNotice("这份 PDF 没有文字层（可能是扫描版），未导出空文件");
+        return;
+      }
+      await writeTextFile(dest, text);
+      const name = dest.split(/[\\/]/).pop() ?? dest;
+      onNotice(`已导出纯文本：${name}（${numPages} 页，${text.length} 字符）`);
+    } catch (e) {
+      onNotice(`导出纯文本失败：${String(e)}`);
+    } finally {
+      setTextBusy(false);
+    }
+  }, [doc.path, doc.name, numPages, textBusy, onNotice]);
+
   /* ---------- 全页尺寸 ---------- */
   useEffect(() => {
     const d = docRef.current;
@@ -961,8 +1019,7 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
     const token = ++renderToken.current;
     let cancelled = false;
     const cssScale = computeScale();
-    const nums =
-      mode === "double" ? [page, page + 1].filter((n) => n <= numPages) : [page];
+    const nums = mode === "double" ? viewPages : [page];
 
     const run = async () => {
       host.replaceChildren();
@@ -1001,7 +1058,7 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
     return () => {
       cancelled = true;
     };
-  }, [mode, page, zoom, avail, sizes, numPages, night, computeScale]);
+  }, [mode, page, zoom, avail, sizes, numPages, night, computeScale, viewPages]);
 
   /* ---------- 连续模式比例 ---------- */
   useEffect(() => {
@@ -1133,9 +1190,32 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
     [clampPage, mode]
   );
 
-  const navStep = mode === "double" ? 2 : 1;
-  const goPrev = useCallback(() => goTo(page - navStep), [goTo, page, navStep]);
-  const goNext = useCallback(() => goTo(page + navStep), [goTo, page, navStep]);
+  const spreadBase = (n: number) =>
+    coverSingle ? (n <= 1 ? 1 : n % 2 === 0 ? n : n - 1) : n % 2 === 1 ? n : n - 1;
+  const goPrev = useCallback(() => {
+    if (mode !== "double") {
+      goTo(page - 1);
+      return;
+    }
+    if (coverSingle && page <= 2) {
+      goTo(1);
+      return;
+    }
+    const base = spreadBase(page);
+    goTo(base <= 2 ? 1 : base - 2);
+  }, [goTo, page, mode, coverSingle, spreadBase]);
+  const goNext = useCallback(() => {
+    if (mode !== "double") {
+      goTo(page + 1);
+      return;
+    }
+    const base = spreadBase(page);
+    if (coverSingle && page <= 1) {
+      goTo(Math.min(2, numPages));
+      return;
+    }
+    goTo(base + 2);
+  }, [goTo, page, mode, coverSingle, numPages, spreadBase]);
 
   /* ---------- M8 朗读 ---------- */
   const updateTtsStatus = (s: TtsStatus) => {
@@ -1608,7 +1688,8 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "e") {
         e.preventDefault();
-        void exportClean();
+        if (e.shiftKey) void exportText();
+        else void exportClean();
         return;
       }
       if (typing) return;
@@ -1691,7 +1772,7 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [goNext, goPrev, goTo, numPages, fit, zoomIn, zoomOut, actual, requestClose, panel, togglePanel, composer, tool, flushSave, pmOpen, togglePages, formsOpen, toggleForms, printOpen, printBusy, togglePrint, exportClean, toolsOpen, toggleTools, ttsOpen]);
+  }, [goNext, goPrev, goTo, numPages, fit, zoomIn, zoomOut, actual, requestClose, panel, togglePanel, composer, tool, flushSave, pmOpen, togglePages, formsOpen, toggleForms, printOpen, printBusy, togglePrint, exportClean, exportText, toolsOpen, toggleTools, ttsOpen]);
 
   useEffect(() => {
     return () => clearPrintDocument();
@@ -1784,6 +1865,7 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
         name={doc.name}
         zoomPct={scalePct}
         mode={mode}
+        coverSingle={coverSingle}
         night={night}
         panel={panel}
         tool={tool}
@@ -1795,11 +1877,23 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
         formCount={formFieldCount}
         ttsOpen={ttsOpen}
         exportBusy={exportBusy}
+        textBusy={textBusy}
         onOpen={requestOpen}
         onZoomIn={zoomIn}
         onZoomOut={zoomOut}
         onFit={fit}
         onMode={setMode}
+        onToggleCover={() => {
+          setCoverSingle((value) => {
+            const next = !value;
+            try {
+              window.localStorage.setItem("voluma:coverSingle", next ? "1" : "0");
+            } catch {
+              /* 隐私模式写入失败不影响阅读 */
+            }
+            return next;
+          });
+        }}
         onNight={() => setNight((n) => !n)}
         onPanel={togglePanel}
         onTool={setTool}
@@ -1808,6 +1902,7 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
         onForms={toggleForms}
         onPrint={togglePrint}
         onExport={() => void exportClean()}
+        onExportText={() => void exportText()}
         onTts={toggleTts}
         onClose={requestClose}
       />

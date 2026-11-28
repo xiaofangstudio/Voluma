@@ -281,3 +281,31 @@ export async function loadOutline(doc: PDFDocumentProxy): Promise<OutlineNode[]>
 
   return walk(raw, 0);
 }
+
+/** 按页提取 PDF.js 文字层，页与页之间空一行；扫描版无文字层会返回空串。 */
+export async function extractDocumentText(
+  doc: PDFDocumentProxy,
+  total: number,
+  onProgress?: (done: number, total: number) => void
+): Promise<string> {
+  const pages: string[] = [];
+  for (let n = 1; n <= total; n += 1) {
+    const page = await doc.getPage(n);
+    const content = await page.getTextContent();
+    const lines: string[] = [];
+    let line = "";
+    for (const raw of content.items as Array<{ str?: string; hasEOL?: boolean }>) {
+      if (typeof raw.str !== "string") continue;
+      line += raw.str;
+      if (raw.hasEOL) {
+        lines.push(line.trimEnd());
+        line = "";
+      }
+    }
+    if (line.trim()) lines.push(line.trimEnd());
+    pages.push(lines.join("\n"));
+    page.cleanup();
+    onProgress?.(n, total);
+  }
+  return pages.join("\n\n").trim();
+}

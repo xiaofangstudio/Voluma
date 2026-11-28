@@ -1,0 +1,10 @@
+Voluma 封面单页与文本导出烟测
+PASS 样本打开并渲染
+PASS 封面单页优先只显示第 1 页 — {"pages":["1"],"coverOn":"true"}
+PASS 关闭后第 1–2 页并排 — 1,2
+PASS 下一屏显示第 2–3 页 — 2,3
+PASS 回到封面单页
+PASS 导出 .txt 成功 — 1168 字符
+PASS 文本保留分页阅读顺序 — Voluma Reading Sample / Page 1 of 5 / Voluma reads, searches and
+PASS 无空文件 — 1168 B
+PASS 控制台无错误

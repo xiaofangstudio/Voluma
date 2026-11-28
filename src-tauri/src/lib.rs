@@ -27,6 +27,16 @@ fn file_size(path: String) -> Result<u64, String> {
         .map_err(|e| format!("无法读取文件信息：{e}"))
 }
 
+/// 把 PDF.js 提取出的纯文本写进用户选定的 .txt。
+#[tauri::command]
+fn write_text(path: String, contents: String) -> Result<u64, String> {
+    std::fs::write(&path, contents.as_bytes())
+        .map_err(|e| format!("写文本失败：{e}"))?;
+    std::fs::metadata(&path)
+        .map(|m| m.len())
+        .map_err(|e| format!("写文本后读取大小失败：{e}"))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -35,6 +45,7 @@ pub fn run() {
             read_document,
             file_exists,
             file_size,
+            write_text,
             annotations::save_annotations,
             annotations::read_annotations,
             pages::apply_page_plan,

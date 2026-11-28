@@ -67,6 +67,14 @@ export const IconDouble = (p: Props) => (
   </Svg>
 );
 
+export const IconCover = (p: Props) => (
+  <Svg {...p}>
+    <rect {...stroke} x="3.4" y="3.6" width="6" height="12.8" rx="0.9" />
+    <path {...stroke} d="M12.6 5h2.2v10h-2.2" />
+    <path {...stroke} d="M13.6 10h0.2" />
+  </Svg>
+);
+
 export const IconMoon = (p: Props) => (
   <Svg {...p}>
     <path {...stroke} d="M16.4 12.1A6.6 6.6 0 1 1 7.9 3.6a5.4 5.4 0 0 0 8.5 8.5Z" />
@@ -280,6 +288,14 @@ export const IconExport = (p: Props) => (
     <path {...stroke} d="M4 3.4h7.4l3.8 3.8v9.4H4z" />
     <path {...stroke} d="M11.2 3.4v4h4" />
     <path {...stroke} d="M7 13.6v-4.4M5.2 10.6l1.8-1.8 1.8 1.8" />
+  </Svg>
+);
+
+export const IconText = (p: Props) => (
+  <Svg {...p}>
+    <path {...stroke} d="M4 3.4h7.4l3.8 3.8v9.4H4z" />
+    <path {...stroke} d="M11.2 3.4v4h4" />
+    <path {...stroke} d="M6.6 9.2h6.8M6.6 11.4h6.8M6.6 13.6h4.4" />
   </Svg>
 );
 

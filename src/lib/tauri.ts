@@ -26,6 +26,11 @@ export async function documentExists(path: string): Promise<boolean> {
   }
 }
 
+/** 把提取出的纯文本写到用户选择的 .txt，返回字节数。 */
+export async function writeTextFile(path: string, contents: string): Promise<number> {
+  return invoke<number>("write_text", { path, contents });
+}
+
 export async function readAnnotations(path: string): Promise<Annot[]> {
   return invoke<Annot[]>("read_annotations", { path });
 }

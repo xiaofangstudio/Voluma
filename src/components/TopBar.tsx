@@ -4,6 +4,7 @@ import {
   IconAnnotList,
   IconClose,
   IconContinuous,
+  IconCover,
   IconDouble,
   IconEllipse,
   IconExport,
@@ -23,6 +24,7 @@ import {
   IconSingle,
   IconSpeaker,
   IconStrike,
+  IconText,
   IconThumbs,
   IconToolkit,
   IconUnderline,
@@ -41,6 +43,7 @@ type Props = {
   name: string;
   zoomPct: number;
   mode: ViewMode;
+  coverSingle: boolean;
   night: boolean;
   panel: PanelKind;
   tool: AnnotTool;
@@ -52,11 +55,13 @@ type Props = {
   printOpen: boolean;
   formCount: number;
   exportBusy: boolean;
+  textBusy: boolean;
   onOpen: () => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onFit: () => void;
   onMode: (m: ViewMode) => void;
+  onToggleCover: () => void;
   onNight: () => void;
   onPanel: (p: PanelKind) => void;
   onTool: (t: AnnotTool) => void;
@@ -66,6 +71,7 @@ type Props = {
   onForms: () => void;
   onPrint: () => void;
   onExport: () => void;
+  onExportText: () => void;
   onClose: () => void;
 };
 
@@ -102,6 +108,7 @@ export default function TopBar({
   name,
   zoomPct,
   mode,
+  coverSingle,
   night,
   panel,
   tool,
@@ -113,11 +120,13 @@ export default function TopBar({
   printOpen,
   formCount,
   exportBusy,
+  textBusy,
   onOpen,
   onZoomIn,
   onZoomOut,
   onFit,
   onMode,
+  onToggleCover,
   onNight,
   onPanel,
   onTool,
@@ -127,6 +136,7 @@ export default function TopBar({
   onForms,
   onPrint,
   onExport,
+  onExportText,
   onClose,
 }: Props) {
   return (
@@ -189,6 +199,16 @@ export default function TopBar({
         >
           <IconDouble />
           <Tip text="双页对开" keyHint="Ctrl+2" />
+        </button>
+        <button
+          className="iconbtn"
+          onClick={onToggleCover}
+          disabled={mode !== "double"}
+          aria-pressed={mode === "double" && coverSingle}
+          aria-label="封面单页"
+        >
+          <IconCover />
+          <Tip text={coverSingle ? "封面单独一页（已开）" : "封面与第 2 页并排（已关）"} />
         </button>
         <button className="iconbtn" onClick={onNight} aria-pressed={night} aria-label="夜间反转">
           <IconMoon />
@@ -322,6 +342,15 @@ export default function TopBar({
         >
           <IconExport />
           <Tip text="导出无注释版" keyHint="Ctrl+E" />
+        </button>
+        <button
+          className="iconbtn"
+          onClick={onExportText}
+          disabled={textBusy}
+          aria-label="导出纯文本"
+        >
+          <IconText />
+          <Tip text="导出纯文本" keyHint="Ctrl+Shift+E" />
         </button>
       </div>
 
