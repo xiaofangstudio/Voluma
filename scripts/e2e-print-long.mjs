@@ -1,4 +1,5 @@
 import puppeteer from 'puppeteer-core';
+const CDP_PORT = process.env.VOLUMA_CDP || "9444";
 import path from 'node:path';
 import fs from 'node:fs';
 import { PDFDocument } from 'pdf-lib';
@@ -14,7 +15,7 @@ for (let i = 0; i < 40; i++) {
 }
 fs.writeFileSync(src, await out.save());
 
-const b = await puppeteer.connect({ browserURL: 'http://127.0.0.1:9333', defaultViewport: null });
+const b = await puppeteer.connect({ browserURL: `http://127.0.0.1:${CDP_PORT}`, defaultViewport: null });
 const p = (await b.pages()).find((x) => x.url().includes('1420') || x.url().includes('tauri'));
 await p.evaluate((pdfPath) => {
   localStorage.setItem('voluma.recents.v1', JSON.stringify([{ path: pdfPath, name: 'long-40', size: 0, pages: 40, lastPage: 1, zoom: 100, updatedAt: Date.now() }]));

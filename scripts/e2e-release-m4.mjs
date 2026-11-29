@@ -1,7 +1,9 @@
 import puppeteer from 'puppeteer-core';
+const CDP_PORT = process.env.VOLUMA_CDP || "9444";
 import path from 'node:path';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { clickRibbonTab } from './lib-browser.mjs';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const src = path.resolve('tmp-e2e/rel-m4.pdf');
@@ -10,7 +12,7 @@ fs.copyFileSync(path.resolve('assets/M0-阅读样本.pdf'), src);
 try { fs.rmSync(clean, { force: true }); } catch {}
 const fill = (title, p) => console.log(execFileSync('pwsh', ['-NoProfile', '-File', 'scripts/fill-file-dialog.ps1', '-Title', title, '-Path', p], { encoding: 'utf8' }));
 
-const b = await puppeteer.connect({ browserURL: 'http://127.0.0.1:9444', defaultViewport: null });
+const b = await puppeteer.connect({ browserURL: `http://127.0.0.1:${CDP_PORT}`, defaultViewport: null });
 const p = (await b.pages()).find((x) => x.url().includes('tauri'));
 console.log('page', p.url());
 await p.evaluate((pdfPath) => {
@@ -29,6 +31,7 @@ const line = await p.evaluate(() => {
   const r = target?.getBoundingClientRect();
   return r ? { x: r.x, y: r.y, w: r.width, h: r.height } : null;
 });
+await clickRibbonTab(p, '注释');
 await p.click('button[aria-label="高亮"]');
 await sleep(220);
 await p.mouse.move(line.x + 2, line.y + line.h / 2);

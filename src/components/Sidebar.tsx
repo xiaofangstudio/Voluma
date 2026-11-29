@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { IconClose, IconSearch } from "./Icons";
+import { IconBookmark, IconClose, IconSearch } from "./Icons";
+import type { Bookmark } from "../lib/bookmarks";
 import {
   renderThumbnail,
   type OutlineNode,
@@ -13,7 +14,7 @@ import {
   type Annot,
 } from "../lib/annots";
 
-export type PanelKind = "outline" | "thumbs" | "search" | "annots";
+export type PanelKind = "outline" | "thumbs" | "search" | "annots" | "bookmarks";
 
 type Props = {
   kind: PanelKind;
@@ -40,6 +41,16 @@ type Props = {
   inputRef: React.RefObject<HTMLInputElement>;
   onEnter: () => void;
   onOpenThumbs: () => void;
+  bookmarks?: Bookmark[];
+  selectedBookmark?: string | null;
+  onPickBookmark?: (b: Bookmark) => void;
+  onDeleteBookmark?: (id: string) => void;
+  onAddBookmark?: () => void;
+  onUpdateBookmark?: (id: string, patch: Partial<Bookmark>) => void;
+  onExportBookmarks?: (format: "json" | "csv") => void;
+  onImportBookmarks?: (file: File) => void;
+  bookmarkBusy?: boolean;
+  importErrors?: string[];
 };
 
 function OutlineRows({
@@ -132,6 +143,11 @@ function Thumbs({ doc, numPages, current, onJump }: { doc: PDFDocumentProxy; num
   );
 }
 
+const orderedBookmarks = (list: Bookmark[]): Bookmark[] =>
+  list
+    .slice()
+    .sort((a, b) => a.page - b.page || a.createdAt - b.createdAt);
+
 export default function Sidebar({
   kind,
   doc,
@@ -157,6 +173,16 @@ export default function Sidebar({
   inputRef,
   onEnter,
   onOpenThumbs,
+  bookmarks = [],
+  selectedBookmark = null,
+  onPickBookmark,
+  onDeleteBookmark,
+  onAddBookmark,
+  onUpdateBookmark,
+  onExportBookmarks,
+  onImportBookmarks,
+  bookmarkBusy = false,
+  importErrors = [],
 }: Props) {
   const [sort, setSort] = useState<"page" | "time">("page");
   const ordered = useMemo(() => {
@@ -170,7 +196,15 @@ export default function Sidebar({
   }, [annots, sort]);
 
   const title =
-    kind === "outline" ? "目录" : kind === "thumbs" ? "缩略图" : kind === "search" ? "搜索" : "注释";
+    kind === "outline"
+      ? "目录"
+      : kind === "thumbs"
+        ? "缩略图"
+        : kind === "search"
+          ? "搜索"
+          : kind === "bookmarks"
+            ? "书签"
+            : "注释";
 
   return (
     <aside className="sidepanel" aria-label={title}>
@@ -314,6 +348,141 @@ export default function Sidebar({
           </div>
         </div>
       )}
+
+      {kind === "bookmarks" && (
+        <BookmarkPanel
+          bookmarks={bookmarks}
+          selectedBookmark={selectedBookmark}
+          busy={bookmarkBusy}
+          errors={importErrors}
+          onPick={onPickBookmark}
+          onDelete={onDeleteBookmark}
+          onAdd={onAddBookmark}
+          onUpdate={onUpdateBookmark}
+          onExport={onExportBookmarks}
+          onImportFile={onImportBookmarks}
+        />
+      )}
     </aside>
+  );
+}
+
+function BookmarkPanel({
+  bookmarks,
+  selectedBookmark,
+  busy,
+  errors,
+  onPick,
+  onDelete,
+  onAdd,
+  onUpdate,
+  onExport,
+  onImportFile,
+}: {
+  bookmarks: Bookmark[];
+  selectedBookmark: string | null;
+  busy: boolean;
+  errors: string[];
+  onPick?: (b: Bookmark) => void;
+  onDelete?: (id: string) => void;
+  onAdd?: () => void;
+  onUpdate?: (id: string, patch: Partial<Bookmark>) => void;
+  onExport?: (format: "json" | "csv") => void;
+  onImportFile?: (file: File) => void;
+}) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const list = orderedBookmarks(bookmarks);
+
+  const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (file) onImportFile?.(file);
+  };
+
+  return (
+    <div className="panel-body bm-body">
+      <div className="bm-toolbar">
+        <button className="btn btn-primary bm-add" onClick={onAdd} disabled={busy}>
+          <IconBookmark size={14} /> 添加当前页
+        </button>
+        <div className="bm-io">
+          <button
+            className="link-btn bm-io-btn"
+            onClick={() => onExport?.("json")}
+            disabled={busy || bookmarks.length === 0}
+          >
+            导出 JSON
+          </button>
+          <button
+            className="link-btn bm-io-btn"
+            onClick={() => onExport?.("csv")}
+            disabled={busy || bookmarks.length === 0}
+          >
+            导出 CSV
+          </button>
+          <button className="link-btn bm-io-btn" onClick={() => fileRef.current?.click()} disabled={busy}>
+            导入
+          </button>
+          <input ref={fileRef} type="file" accept=".json,.csv" hidden onChange={handleImport} />
+        </div>
+      </div>
+
+      {errors.length > 0 && (
+        <div className="bm-errors">
+          {errors.map((e, i) => (
+            <div key={i}>{e}</div>
+          ))}
+        </div>
+      )}
+
+      {list.length === 0 ? (
+        <div className="panel-empty">
+          还没有书签。翻到想记住的位置，点「添加当前页」存成书签。
+          <button className="link-btn" onClick={onAdd}>
+            添加第一条书签
+          </button>
+        </div>
+      ) : (
+        <div className="bm-list">
+          {list.map((b) => (
+            <div key={b.id} className={`bm-row${b.id === selectedBookmark ? " current" : ""}`}>
+              <div className="bm-row-main">
+                <button className="bm-jump" onClick={() => onPick?.(b)}>
+                  <span className="bm-page">{b.page}</span>
+                  <span className="bm-main">
+                    <span className="bm-name">{b.name}</span>
+                    {b.note && <span className="bm-note">{b.note}</span>}
+                  </span>
+                </button>
+                <button
+                  className="bm-del"
+                  aria-label="删除书签"
+                  title="删除"
+                  disabled={b.id !== selectedBookmark}
+                  onClick={() => onDelete?.(b.id)}
+                >
+                  ×
+                </button>
+              </div>
+              {b.id === selectedBookmark && (
+                <div className="bm-edit">
+                  <input
+                    value={b.name}
+                    placeholder="书签名称"
+                    onChange={(e) => onUpdate?.(b.id, { name: e.target.value })}
+                  />
+                  <textarea
+                    value={b.note}
+                    placeholder="备注（可选）"
+                    rows={2}
+                    onChange={(e) => onUpdate?.(b.id, { note: e.target.value })}
+                  />
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

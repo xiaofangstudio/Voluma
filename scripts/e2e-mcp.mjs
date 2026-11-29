@@ -87,11 +87,15 @@ for (const need of [
   'voluma_merge_pdfs',
   'voluma_split_pdf',
   'voluma_crop_pages',
+  'voluma_crop_info',
   'voluma_flatten_form',
+  'voluma_list_bookmarks',
+  'voluma_add_bookmark',
+  'voluma_export_bookmarks',
 ]) {
   if (!names.includes(need)) throw new Error(`missing tool ${need}`);
 }
-if (names.length !== 8) throw new Error(`expected 8 tools, got ${names.length}`);
+if (names.length !== 12) throw new Error(`expected 12 tools, got ${names.length}`);
 
 const info = textOf(await call('tools/call', { name: 'voluma_pdf_info', arguments: { path: sample } }));
 if (info.pages !== 5) throw new Error('sample should have 5 pages');
@@ -174,6 +178,81 @@ if (Math.abs(box.x - 40 * mm) > 0.1 || Math.abs(box.y - 30 * mm) > 0.1) {
   throw new Error(`crop box ${JSON.stringify(box)}`);
 }
 console.log('crop', crop.pages, 'pages', Math.round(box.width), 'x', Math.round(box.height), 'pt');
+
+/* ---------- 1.4 只读裁边信息 voluma_crop_info ---------- */
+const cropInfo = textOf(await call('tools/call', {
+  name: 'voluma_crop_info',
+  arguments: { path: path.join(tmp, 'mcp-crop.pdf'), page: 1 },
+}));
+const mm2 = 72 / 25.4;
+if (!cropInfo.mediaBox) throw new Error('crop_info missing mediaBox');
+if (Math.abs(cropInfo.mediaBox[2] - 612) > 0.1 || Math.abs(cropInfo.mediaBox[3] - 792) > 0.1) {
+  throw new Error(`mediaBox changed: ${JSON.stringify(cropInfo.mediaBox)}`);
+}
+if (!cropInfo.cropped || !cropInfo.cropBox) throw new Error('crop page should report cropBox');
+if (Math.abs(cropInfo.cropBox[0] - 40 * mm2) > 0.1 || Math.abs(cropInfo.cropBox[1] - 30 * mm2) > 0.1) {
+  throw new Error(`cropBox mismatch: ${JSON.stringify(cropInfo.cropBox)}`);
+}
+console.log('crop_info media', cropInfo.mediaBox.join(','), 'crop', cropInfo.cropBox.join(','), 'rotation', cropInfo.rotation);
+
+const cropInfoOrig = textOf(await call('tools/call', {
+  name: 'voluma_crop_info',
+  arguments: { path: sample, page: 1 },
+}));
+if (cropInfoOrig.cropped) throw new Error('original sample should not carry a CropBox');
+console.log('crop_info original mediaBox preserved ok');
+
+/* ---------- 1.3 书签：列出 / 添加 / 导出 ---------- */
+const bmPdf = path.join(tmp, `mcp-bookmark-${process.pid}.pdf`);
+fs.copyFileSync(sample, bmPdf);
+
+const bmEmpty = textOf(await call('tools/call', { name: 'voluma_list_bookmarks', arguments: { path: bmPdf } }));
+if (bmEmpty.count !== 0) throw new Error(`fresh bookmark store should be empty, got ${bmEmpty.count}`);
+console.log('bookmarks empty list ok');
+
+const bm1 = textOf(await call('tools/call', {
+  name: 'voluma_add_bookmark',
+  arguments: { path: bmPdf, page: 1, name: 'MCP 书签一', note: '备注一', scrollOffset: 40 },
+}));
+const bm2 = textOf(await call('tools/call', {
+  name: 'voluma_add_bookmark',
+  arguments: { path: bmPdf, page: 3, name: 'MCP 书签二', note: '', scrollOffset: 120 },
+}));
+if (!bm1.bookmark.id || !bm2.bookmark.id) throw new Error('added bookmarks missing id');
+
+const bmList = textOf(await call('tools/call', { name: 'voluma_list_bookmarks', arguments: { path: bmPdf } }));
+if (bmList.count !== 2) throw new Error(`expected 2 bookmarks, got ${bmList.count}`);
+for (const b of bmList.bookmarks) {
+  for (const f of ['id', 'page', 'name', 'note', 'createdAt', 'scrollOffset']) {
+    if (!(f in b)) throw new Error(`bookmark missing field ${f}`);
+  }
+}
+console.log('bookmarks list', bmList.count, 'records, fields ok');
+
+const bmJson = path.join(tmp, 'mcp-bookmarks.json');
+const bmCsv = path.join(tmp, 'mcp-bookmarks.csv');
+const expJson = textOf(await call('tools/call', {
+  name: 'voluma_export_bookmarks',
+  arguments: { path: bmPdf, dest: bmJson, format: 'json' },
+}));
+const expCsv = textOf(await call('tools/call', {
+  name: 'voluma_export_bookmarks',
+  arguments: { path: bmPdf, dest: bmCsv, format: 'csv' },
+}));
+const jsonRows = JSON.parse(fs.readFileSync(bmJson, 'utf8'));
+if (jsonRows.length !== 2) throw new Error(`json export rows ${jsonRows.length}`);
+if (!jsonRows[0].name || typeof jsonRows[0].scrollOffset !== 'number') throw new Error('json export fields invalid');
+const csvText = fs.readFileSync(bmCsv, 'utf8');
+if (!csvText.startsWith('page,name,note,createdAt,scrollOffset\n')) throw new Error('csv header mismatch');
+if (csvText.trim().split('\n').length !== 3) throw new Error('csv row count mismatch');
+console.log('bookmarks export json', expJson.bytes, 'bytes; csv', expCsv.bytes, 'bytes');
+
+const bmBad = await call('tools/call', {
+  name: 'voluma_add_bookmark',
+  arguments: { path: bmPdf, page: 0, name: '越界' },
+});
+if (!bmBad.isError) throw new Error('page 0 should be isError');
+console.log('bookmark invalid page rejected ok');
 
 const err = await call('tools/call', { name: 'voluma_pdf_info', arguments: { path: 'D:\\no-such-file.pdf' } });
 if (!err.isError) throw new Error('missing file should be isError');

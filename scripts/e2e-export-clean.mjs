@@ -1,7 +1,9 @@
 import puppeteer from 'puppeteer-core';
+const CDP_PORT = process.env.VOLUMA_CDP || "9444";
 import path from 'node:path';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { clickRibbonTab } from './lib-browser.mjs';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const src = path.resolve('tmp-e2e/clean-export.pdf');
@@ -13,7 +15,7 @@ const fill = (title, p) => {
   console.log(execFileSync('pwsh', ['-NoProfile', '-File', 'scripts/fill-file-dialog.ps1', '-Title', title, '-Path', p], { encoding: 'utf8' }));
 };
 
-const b = await puppeteer.connect({ browserURL: 'http://127.0.0.1:9333', defaultViewport: null });
+const b = await puppeteer.connect({ browserURL: `http://127.0.0.1:${CDP_PORT}`, defaultViewport: null });
 const p = (await b.pages()).find((x) => x.url().includes('1420') || x.url().includes('tauri'));
 await p.evaluate((pdfPath) => {
   localStorage.setItem('voluma.recents.v1', JSON.stringify([{ path: pdfPath, name: 'clean-export', size: 4764, pages: 5, lastPage: 1, zoom: 100, updatedAt: Date.now() }]));
@@ -33,6 +35,7 @@ const line = await p.evaluate(() => {
   return { text: target.textContent, x: r.x, y: r.y, w: r.width, h: r.height };
 });
 console.log('line', line?.text);
+await clickRibbonTab(p, '注释');
 await p.click('button[aria-label="高亮"]');
 await sleep(200);
 await p.mouse.move(line.x + 2, line.y + line.h / 2);
@@ -42,6 +45,7 @@ await p.mouse.up();
 await sleep(1600);
 console.log('annot', await p.evaluate(() => ({ count: document.querySelectorAll('.annot').length, chip: document.querySelector('.save-chip')?.textContent })));
 
+await clickRibbonTab(p, '开始');
 await p.click('button[aria-label="导出无注释版"]');
 await sleep(400);
 fill('导出无注释版 PDF', dest);

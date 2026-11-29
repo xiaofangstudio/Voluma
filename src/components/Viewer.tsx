@@ -6,6 +6,7 @@ import PageManager, { type PagePlan } from "./PageManager";
 import ToolkitPanel from "./ToolkitPanel";
 import FormPanel from "./FormPanel";
 import PrintPanel from "./PrintPanel";
+import CropPanel from "./CropPanel";
 import TtsBar from "./TtsBar";
 import { IconChevronLeft, IconChevronRight } from "./Icons";
 import {
@@ -54,8 +55,19 @@ import {
   type PrintLayout,
 } from "../lib/print";
 import {
+  loadBookmarks,
+  persistBookmarks,
+  parseBookmarks,
+  buildBookmarksJson,
+  buildBookmarksCsv,
+  mergeBookmarks,
+  nextBookmarkId,
+  type Bookmark,
+} from "../lib/bookmarks";
+import {
   IS_TAURI,
   applyPagePlan,
+  cropPdf,
   exportWithoutAnnotations,
   extractPages,
   flattenForm,
@@ -64,6 +76,15 @@ import {
   saveFormValues,
   writeTextFile,
 } from "../lib/tauri";
+import {
+  applyCropVisual,
+  cropRectOf,
+  parseMargin,
+  ptToMm,
+  validateMargins,
+  type CropMargins,
+  type CropScope,
+} from "../lib/crop";
 
 export type DocHandle = {
   path: string;
@@ -166,12 +187,33 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
   const [formsOpen, setFormsOpen] = useState(false);
   const [formBusy, setFormBusy] = useState(false);
 
+  /* ---------- 1.3 按页书签 ---------- */
+  const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
+  const [selectedBookmark, setSelectedBookmark] = useState<string | null>(null);
+  const [bookmarkBusy, setBookmarkBusy] = useState(false);
+  const [importErrors, setImportErrors] = useState<string[]>([]);
+  const bookmarksRef = useRef<Bookmark[]>([]);
+
   /* ---------- M4 打印与导出 ---------- */
   const [printOpen, setPrintOpen] = useState(false);
   const [printBusy, setPrintBusy] = useState(false);
   const [printText, setPrintText] = useState("");
   const [exportBusy, setExportBusy] = useState(false);
   const [textBusy, setTextBusy] = useState(false);
+
+  /* ---------- 1.4 页面裁边 ---------- */
+  const [cropOpen, setCropOpen] = useState(false);
+  const [cropScope, setCropScope] = useState<CropScope>("page");
+  const [cropInputs, setCropInputs] = useState<Record<keyof CropMargins, string>>({
+    top: "",
+    right: "",
+    bottom: "",
+    left: "",
+  });
+  const [cropError, setCropError] = useState<string | null>(null);
+  const [cropBusy, setCropBusy] = useState(false);
+  const [cropUndoable, setCropUndoable] = useState(false);
+  const cropSnapshot = useRef<Record<keyof CropMargins, string> | null>(null);
 
   const toolRef = useRef<AnnotTool>(tool);
   const colorRef = useRef(color);
@@ -258,6 +300,10 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
     annotsRef.current = [];
     setSelectedAnnot(null);
     setAnnotsLoading(false);
+    setBookmarks([]);
+    bookmarksRef.current = [];
+    setSelectedBookmark(null);
+    setImportErrors([]);
     setSaveState("saving");
     setFormWidgets([]);
     formWidgetsRef.current = [];
@@ -266,6 +312,8 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
     setPrintOpen(false);
     setPrintBusy(false);
     setToolsOpen(false);
+    setCropOpen(false);
+    resetCropState();
     clearPrintDocument();
 
     openPdf(doc.data)
@@ -284,6 +332,16 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
         } catch {
           if (alive) onMeta(d.numPages, "");
         }
+
+        loadBookmarks(doc.path)
+          .then((rows) => {
+            if (!alive) return;
+            setBookmarks(rows);
+            bookmarksRef.current = rows;
+          })
+          .catch(() => {
+            if (alive) onNotice("书签读取失败");
+          });
 
         scanForms(d, d.numPages)
           .then((list) => {
@@ -699,6 +757,108 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
     }
   }, [doc.path, doc.name, numPages, textBusy, onNotice]);
 
+  /* ---------- 1.4 裁边 ---------- */
+  const cropMargins: CropMargins = useMemo(() => {
+    const nums = {} as CropMargins;
+    for (const k of ["top", "right", "bottom", "left"] as const) {
+      const p = parseMargin(cropInputs[k], k);
+      nums[k] = Number.isFinite(p.value) ? p.value : 0;
+    }
+    return nums;
+  }, [cropInputs]);
+
+  const cropBase = baseOf(page);
+  const cropRect = cropRectOf(cropBase, cropMargins);
+  const cropHasInput = !Object.values(cropMargins).every((v) => v <= 0.0001);
+  const cropPreview =
+    cropRect && cropHasInput && !cropError
+      ? { width: cropRect.width, height: cropRect.height }
+      : null;
+  const cropCanExport = cropOpen && !cropBusy && !cropError && cropHasInput && !!cropRect;
+
+  const resetCropState = useCallback(() => {
+    setCropInputs({ top: "", right: "", bottom: "", left: "" });
+    setCropError(null);
+    setCropUndoable(false);
+    cropSnapshot.current = null;
+  }, []);
+
+  const toggleCrop = useCallback(() => {
+    if (cropOpen) {
+      setCropOpen(false);
+      resetCropState();
+      return;
+    }
+    if (!IS_TAURI || doc.path.startsWith("browser:")) {
+      onNotice("裁边导出只在桌面版可用");
+      return;
+    }
+    if (loading || !numPages) {
+      onNotice("PDF 还在解析，稍等一下");
+      return;
+    }
+    resetCropState();
+    setCropOpen(true);
+  }, [cropOpen, doc.path, loading, numPages, onNotice, resetCropState]);
+
+  const onCropInput = useCallback(
+    (key: keyof CropMargins, value: string) => {
+      if (!cropSnapshot.current) {
+        cropSnapshot.current = cropInputs;
+        setCropUndoable(true);
+      }
+      const next = { ...cropInputs, [key]: value };
+      setCropInputs(next);
+      setCropError(validateMargins(next, baseOf(page)));
+    },
+    [cropInputs, page, baseOf]
+  );
+
+  const undoCrop = useCallback(() => {
+    const snap = cropSnapshot.current;
+    if (!snap) return;
+    setCropInputs(snap);
+    setCropError(null);
+    cropSnapshot.current = null;
+    setCropUndoable(false);
+  }, []);
+
+  const exportCrop = useCallback(async () => {
+    if (!cropCanExport || cropBusy) return;
+    setCropBusy(true);
+    try {
+      await flushSave();
+      const sep = doc.path.includes("\\") ? "\\" : "/";
+      const cut = doc.path.lastIndexOf(sep);
+      const dir = cut >= 0 ? doc.path.slice(0, cut + 1) : "";
+      const { save } = await import("@tauri-apps/plugin-dialog");
+      const dest = await save({
+        title: "导出裁边 PDF",
+        defaultPath: `${dir}${doc.name}-裁切.pdf`,
+        filters: [{ name: "PDF 文档", extensions: ["pdf"] }],
+      });
+      if (typeof dest !== "string") return;
+      const marginsMm: [number, number, number, number] = [
+        ptToMm(cropMargins.top),
+        ptToMm(cropMargins.right),
+        ptToMm(cropMargins.bottom),
+        ptToMm(cropMargins.left),
+      ];
+      const res = await cropPdf(doc.path, {
+        dest,
+        pages: cropScope === "all" ? [] : [page],
+        margins: marginsMm,
+        resetCrop: false,
+      });
+      const name = dest.split(/[\\/]/).pop() ?? dest;
+      onNotice(`已导出裁边 PDF：${name}（${res.pages} 页）`);
+    } catch (e) {
+      onNotice(`裁边导出失败：${String(e)}`);
+    } finally {
+      setCropBusy(false);
+    }
+  }, [cropCanExport, cropBusy, flushSave, doc.path, doc.name, cropMargins, cropScope, page, onNotice]);
+
   /* ---------- 全页尺寸 ---------- */
   useEffect(() => {
     const d = docRef.current;
@@ -1065,6 +1225,24 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
     if (mode !== "continuous" || numPages === 0) return;
     setScalePct(Math.round((computeScale() / PDF_TO_CSS) * 100));
   }, [mode, zoom, avail, sizes, numPages, page, computeScale]);
+
+  /* ---------- 裁边可视区域即时反映 ---------- */
+  useEffect(() => {
+    const root = contentRef.current;
+    if (!root) return;
+    const active = cropOpen && !cropError && cropHasInput;
+    const t = window.setTimeout(() => {
+      applyCropVisual({
+        root,
+        margins: cropMargins,
+        scope: cropScope,
+        currentPage: page,
+        sizes,
+        active,
+      });
+    }, 60);
+    return () => window.clearTimeout(t);
+  }, [cropOpen, cropError, cropHasInput, cropMargins, cropScope, page, sizes, mode, numPages]);
 
   /* ---------- 高亮重绘（单页/双页） ---------- */
   useEffect(() => {
@@ -1528,6 +1706,141 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
     setAnnots((prev) => prev.map((a) => (a.id === id ? { ...a, color: next } : a)));
   }, []);
 
+  /* ---------- 1.3 书签 ---------- */
+  const persistBookmarksNow = useCallback(
+    async (list: Bookmark[]) => {
+      bookmarksRef.current = list;
+      setBookmarks(list);
+      try {
+        await persistBookmarks(doc.path, list);
+      } catch (e) {
+        onNotice(`书签保存失败：${String(e)}`);
+      }
+    },
+    [doc.path, onNotice]
+  );
+
+  const currentScrollOffset = useCallback(() => {
+    if (mode === "continuous") return Math.max(0, Math.round(continuousRef.current?.scrollTop() ?? 0));
+    return Math.max(0, Math.round(scrollerRef.current?.scrollTop ?? 0));
+  }, [mode]);
+
+  const addBookmark = useCallback(() => {
+    if (loading || !numPages) return;
+    const rec: Bookmark = {
+      id: nextBookmarkId(),
+      page: clampPage(page),
+      name: `第 ${clampPage(page)} 页书签`,
+      note: "",
+      createdAt: Date.now(),
+      scrollOffset: currentScrollOffset(),
+    };
+    void persistBookmarksNow([...bookmarksRef.current, rec]);
+    setSelectedBookmark(rec.id);
+  }, [clampPage, loading, numPages, page, currentScrollOffset, persistBookmarksNow]);
+
+  const updateBookmark = useCallback(
+    (id: string, patch: Partial<Bookmark>) => {
+      const next = bookmarksRef.current.map((b) => (b.id === id ? { ...b, ...patch } : b));
+      void persistBookmarksNow(next);
+    },
+    [persistBookmarksNow]
+  );
+
+  const deleteBookmark = useCallback(
+    (id: string) => {
+      if (!window.confirm("删除这条书签？")) return;
+      const next = bookmarksRef.current.filter((b) => b.id !== id);
+      void persistBookmarksNow(next);
+      setSelectedBookmark((cur) => (cur === id ? null : cur));
+    },
+    [persistBookmarksNow]
+  );
+
+  const restoreScrollOffset = useCallback(
+    (offset: number, tries = 0) => {
+      if (mode === "continuous") continuousRef.current?.scrollTo(offset);
+      else if (scrollerRef.current) scrollerRef.current.scrollTop = offset;
+      if (tries < 6) window.setTimeout(() => restoreScrollOffset(offset, tries + 1), 180);
+    },
+    [mode]
+  );
+
+  const pickBookmark = useCallback(
+    (b: Bookmark) => {
+      setSelectedBookmark(b.id);
+      goTo(b.page);
+      window.setTimeout(() => restoreScrollOffset(b.scrollOffset), 260);
+    },
+    [goTo, restoreScrollOffset]
+  );
+
+  const exportBookmarks = useCallback(
+    async (format: "json" | "csv") => {
+      if (bookmarkBusy) return;
+      const list = bookmarksRef.current;
+      if (!list.length) return;
+      setBookmarkBusy(true);
+      try {
+        const text = format === "csv" ? buildBookmarksCsv(list) : buildBookmarksJson(list);
+        if (IS_TAURI) {
+          const sep = doc.path.includes("\\") ? "\\" : "/";
+          const cut = doc.path.lastIndexOf(sep);
+          const dir = cut >= 0 ? doc.path.slice(0, cut + 1) : "";
+          const { save } = await import("@tauri-apps/plugin-dialog");
+          const ext = format === "csv" ? "csv" : "json";
+          const dest = await save({
+            title: "导出书签",
+            defaultPath: `${dir}${doc.name}-bookmarks.${ext}`,
+            filters: [{ name: format.toUpperCase(), extensions: [ext] }],
+          });
+          if (typeof dest !== "string") return;
+          await writeTextFile(dest, text);
+          onNotice(`已导出书签：${dest.split(/[\\/]/).pop()}`);
+        } else {
+          const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `${doc.name}-bookmarks.${format}`;
+          a.click();
+          URL.revokeObjectURL(url);
+        }
+      } catch (e) {
+        onNotice(`导出书签失败：${String(e)}`);
+      } finally {
+        setBookmarkBusy(false);
+      }
+    },
+    [bookmarkBusy, doc.name, doc.path, onNotice]
+  );
+
+  const importBookmarks = useCallback(
+    async (file: File) => {
+      if (bookmarkBusy) return;
+      setBookmarkBusy(true);
+      setImportErrors([]);
+      try {
+        const text = await file.text();
+        const format = file.name.toLowerCase().endsWith(".csv") ? "csv" : "json";
+        const result = parseBookmarks(text, format, numPages);
+        if (result.errors.length) setImportErrors(result.errors);
+        if (result.bookmarks.length) {
+          const merged = mergeBookmarks(bookmarksRef.current, result.bookmarks);
+          await persistBookmarksNow(merged);
+          onNotice(
+            `已导入 ${result.bookmarks.length} 条书签${result.errors.length ? `，${result.errors.length} 行被跳过` : ""}`
+          );
+        }
+      } catch (e) {
+        onNotice(`导入书签失败：${String(e)}`);
+      } finally {
+        setBookmarkBusy(false);
+      }
+    },
+    [bookmarkBusy, numPages, onNotice, persistBookmarksNow]
+  );
+
   const addNoteFromComposer = useCallback(() => {
     if (!composer) return;
     const text = draftText.trim();
@@ -1669,6 +1982,19 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
         }
         return;
       }
+      if (cropOpen) {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+          e.preventDefault();
+          undoCrop();
+          return;
+        }
+        if (e.key === "Escape" && !cropBusy) {
+          e.preventDefault();
+          setCropOpen(false);
+          resetCropState();
+        }
+        return;
+      }
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
@@ -1679,6 +2005,11 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
         e.preventDefault();
         setPanel("search");
         window.setTimeout(() => searchInput.current?.focus(), 30);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        togglePanel("bookmarks");
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "p") {
@@ -1772,7 +2103,7 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [goNext, goPrev, goTo, numPages, fit, zoomIn, zoomOut, actual, requestClose, panel, togglePanel, composer, tool, flushSave, pmOpen, togglePages, formsOpen, toggleForms, printOpen, printBusy, togglePrint, exportClean, exportText, toolsOpen, toggleTools, ttsOpen]);
+  }, [goNext, goPrev, goTo, numPages, fit, zoomIn, zoomOut, actual, requestClose, panel, togglePanel, composer, tool, flushSave, pmOpen, togglePages, formsOpen, toggleForms, printOpen, printBusy, togglePrint, exportClean, exportText, toolsOpen, toggleTools, ttsOpen, cropOpen, cropBusy, undoCrop, resetCropState]);
 
   useEffect(() => {
     return () => clearPrintDocument();
@@ -1872,6 +2203,7 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
         saveState={saveState}
         pagesOpen={pmOpen}
         toolsOpen={toolsOpen}
+        cropOpen={cropOpen}
         formsOpen={formsOpen}
         printOpen={printOpen}
         formCount={formFieldCount}
@@ -1899,6 +2231,7 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
         onTool={setTool}
         onPages={togglePages}
         onTools={toggleTools}
+        onCrop={toggleCrop}
         onForms={toggleForms}
         onPrint={togglePrint}
         onExport={() => void exportClean()}
@@ -1934,6 +2267,16 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
             inputRef={searchInput}
             onEnter={nextHit}
             onOpenThumbs={() => setPanel("thumbs")}
+            bookmarks={bookmarks}
+            selectedBookmark={selectedBookmark}
+            onPickBookmark={pickBookmark}
+            onDeleteBookmark={deleteBookmark}
+            onAddBookmark={addBookmark}
+            onUpdateBookmark={updateBookmark}
+            onExportBookmarks={(f) => void exportBookmarks(f)}
+            onImportBookmarks={(f) => void importBookmarks(f)}
+            bookmarkBusy={bookmarkBusy}
+            importErrors={importErrors}
           />
         )}
 
@@ -2097,6 +2440,29 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
           onClose={() => setToolsOpen(false)}
           onNotice={onNotice}
           beforeRun={flushSave}
+        />
+      )}
+
+      {cropOpen && docRef.current && (
+        <CropPanel
+          numPages={numPages}
+          currentPage={page}
+          busy={cropBusy}
+          scope={cropScope}
+          onScope={setCropScope}
+          inputs={cropInputs}
+          onInput={onCropInput}
+          error={cropError}
+          preview={cropPreview}
+          canUndo={cropUndoable}
+          onUndo={undoCrop}
+          canExport={cropCanExport}
+          onExport={() => void exportCrop()}
+          onReset={resetCropState}
+          onClose={() => {
+            setCropOpen(false);
+            resetCropState();
+          }}
         />
       )}
 

@@ -39,6 +39,8 @@ type Props = {
 
 export type ContinuousHandle = {
   goToPage: (n: number) => void;
+  scrollTop: () => number;
+  scrollTo: (top: number) => void;
 };
 
 const Continuous = forwardRef<ContinuousHandle, Props>(function Continuous(
@@ -243,6 +245,15 @@ const Continuous = forwardRef<ContinuousHandle, Props>(function Continuous(
         sc.scrollTop = Math.max(0, it.top - 12);
         lastPage.current = n;
         onVisiblePage(n);
+        updateVisible();
+      },
+      scrollTop() {
+        return scrollRef.current?.scrollTop ?? 0;
+      },
+      scrollTo(top: number) {
+        const sc = scrollRef.current;
+        if (!sc) return;
+        sc.scrollTop = Math.max(0, top);
         updateVisible();
       },
     }),

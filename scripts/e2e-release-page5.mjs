@@ -1,8 +1,10 @@
 import puppeteer from 'puppeteer-core';
+const CDP_PORT = process.env.VOLUMA_CDP || "9444";
 import path from 'node:path';
+import { clickRibbonTab } from './lib-browser.mjs';
 const sleep=(ms)=>new Promise(r=>setTimeout(r,ms));
 const target=path.resolve('tmp-e2e/page5.pdf');
-const b=await puppeteer.connect({browserURL:'http://127.0.0.1:9333',defaultViewport:null});
+const b=await puppeteer.connect({browserURL:`http://127.0.0.1:${CDP_PORT}`,defaultViewport:null});
 const p=(await b.pages()).find(x=>x.url().includes('tauri'));
 const closeBtn=await p.$('button[aria-label="关闭文档"]');
 if(closeBtn){ await closeBtn.click(); await sleep(700); }
@@ -26,7 +28,7 @@ const endPage=async()=>{
 await endPage();
 const wrap=await p.evaluate(()=>{const r=document.querySelector('.page-wrap').getBoundingClientRect();return{x:r.x,y:r.y,w:r.width,h:r.height};});
 console.log('wrap',wrap);
-await p.click('button[aria-label="便签"]'); await sleep(250);
+await clickRibbonTab(p,'注释'); await p.click('button[aria-label="便签"]'); await sleep(250);
 await p.mouse.click(wrap.x+70,wrap.y+200);
 await p.waitForSelector('.note-composer textarea',{timeout:5000});
 await p.type('.note-composer textarea','第五页的便签，验证多页注释写回。');

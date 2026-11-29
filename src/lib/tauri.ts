@@ -134,6 +134,23 @@ export async function exportWithoutAnnotations(
   return invoke<ExportResult>("export_without_annotations", { path, dest });
 }
 
+export type BookmarkRow = {
+  id: string;
+  page: number;
+  name: string;
+  note: string;
+  createdAt: number;
+  scrollOffset: number;
+};
+
+export async function bookmarksLoad(path: string): Promise<BookmarkRow[]> {
+  return invoke<BookmarkRow[]>("bookmarks_load", { path });
+}
+
+export async function bookmarksSave(path: string, list: BookmarkRow[]): Promise<void> {
+  await invoke("bookmarks_save", { path, bookmarks: JSON.stringify(list) });
+}
+
 export function humanSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;

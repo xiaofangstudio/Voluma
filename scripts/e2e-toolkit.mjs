@@ -1,8 +1,10 @@
 import puppeteer from 'puppeteer-core';
+const CDP_PORT = process.env.VOLUMA_CDP || "9444";
 import path from 'node:path';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { PDFDocument } from 'pdf-lib';
+import { clickRibbonTab } from './lib-browser.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const root = path.resolve('.');
@@ -12,7 +14,7 @@ fs.mkdirSync(outDir, { recursive: true });
 const mergePart = path.join(outDir, 'merge-part.pdf');
 fs.copyFileSync(sample, mergePart);
 
-const b = await puppeteer.connect({ browserURL: 'http://127.0.0.1:9444', defaultViewport: null });
+const b = await puppeteer.connect({ browserURL: `http://127.0.0.1:${CDP_PORT}`, defaultViewport: null });
 const p = (await b.pages()).find((x) => x.url().includes('tauri'));
 if (!p) throw new Error('Voluma WebView not found on port 9444');
 
@@ -45,6 +47,7 @@ const clickText = async (selector, text) => {
 
 const openPanel = async () => {
   if (await p.$('.tk')) return;
+  await clickRibbonTab(p, '页面');
   await p.click('button[aria-label="PDF 工具"]');
   await p.waitForSelector('.tk', { timeout: 10000 });
   await sleep(400);

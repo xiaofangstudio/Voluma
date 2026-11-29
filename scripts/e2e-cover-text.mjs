@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import puppeteer from "puppeteer-core";
+const CDP_PORT = process.env.VOLUMA_CDP || "9444";
 
 const root = process.cwd();
 const out = path.resolve("review-features");
@@ -21,7 +22,7 @@ const fill = (title, target) =>
 
 let browser;
 try {
-  browser = await puppeteer.connect({ browserURL: "http://127.0.0.1:9333", defaultViewport: null });
+  browser = await puppeteer.connect({ browserURL: `http://127.0.0.1:${CDP_PORT}`, defaultViewport: null });
   const page = (await browser.pages()).find((item) => item.url().includes("1420") || item.url().includes("tauri")) || (await browser.pages())[0];
   page.on("dialog", (dialog) => void dialog.accept());
   const errors = [];

@@ -125,7 +125,11 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
         "voluma_merge_pdfs" => tool_merge(args),
         "voluma_split_pdf" => tool_split(args),
         "voluma_crop_pages" => tool_crop(args),
+        "voluma_crop_info" => tool_crop_info(args),
         "voluma_flatten_form" => tool_flatten(args),
+        "voluma_list_bookmarks" => tool_list_bookmarks(args),
+        "voluma_add_bookmark" => tool_add_bookmark(args),
+        "voluma_export_bookmarks" => tool_export_bookmarks(args),
         other => Err(format!("不认识的工具：{other}")),
     }
 }
@@ -268,6 +272,18 @@ fn tool_definitions() -> Value {
             }
         },
         {
+            "name": "voluma_crop_info",
+            "description": "只读：读取某页当前 MediaBox 与 CropBox（PDF 坐标 [x0,y0,x1,y1]，单位 pt）及旋转角。裁边写能力不通过本工具暴露；写操作请在 GUI 会话内完成，或使用 voluma_crop_pages 生成新文件。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "PDF 绝对路径" },
+                    "page": { "type": "integer", "minimum": 1, "description": "1-based 页码" }
+                },
+                "required": ["path", "page"]
+            }
+        },
+        {
             "name": "voluma_flatten_form",
             "description": "把 AcroForm 表单按当前值展平（中文用矢量路径），输出新文件。dest 省略时生成 <原名>-flat.pdf。",
             "inputSchema": {
@@ -275,6 +291,43 @@ fn tool_definitions() -> Value {
                 "properties": {
                     "path": { "type": "string", "description": "原 PDF 绝对路径" },
                     "dest": { "type": "string", "description": "输出路径，省略则自动命名" }
+                },
+                "required": ["path"]
+            }
+        },
+        {
+            "name": "voluma_list_bookmarks",
+            "description": "列出本机某 PDF 按页阅读书签（页码 / 名称 / 备注 / 创建时间 / 滚动偏移）。只读。",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "path": { "type": "string", "description": "PDF 绝对路径" } },
+                "required": ["path"]
+            }
+        },
+        {
+            "name": "voluma_add_bookmark",
+            "description": "向某 PDF 的书签集合追加一条书签；按记录 id 幂等，不读写 GUI 会话状态。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "PDF 绝对路径" },
+                    "page": { "type": "integer", "minimum": 1, "description": "1-based 页码" },
+                    "name": { "type": "string", "description": "书签名称" },
+                    "note": { "type": "string", "description": "备注，可选" },
+                    "scrollOffset": { "type": "number", "description": "添加时的滚动偏移 px，可选" }
+                },
+                "required": ["path", "page", "name"]
+            }
+        },
+        {
+            "name": "voluma_export_bookmarks",
+            "description": "把某 PDF 的书签集合导出为 .json 或 .csv 数据交换文件（字段 page/name/note/createdAt/scrollOffset）。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "PDF 绝对路径" },
+                    "dest": { "type": "string", "description": "输出路径，省略则自动命名" },
+                    "format": { "type": "string", "enum": ["json", "csv"], "description": "默认 json" }
                 },
                 "required": ["path"]
             }
@@ -466,12 +519,76 @@ fn tool_crop(args: &Value) -> Result<Value, String> {
     Ok(json!({ "dest": dest, "pages": r.pages, "bytes": r.bytes }))
 }
 
+fn tool_crop_info(args: &Value) -> Result<Value, String> {
+    let path = req_str(args, "path")?;
+    let page = args
+        .get("page")
+        .and_then(Value::as_u64)
+        .ok_or("缺少页码 page")? as u32;
+    let (media, crop, rotation) = crate::pages::crop_info(path.clone(), page)?;
+    let box_arr = |b: Option<[f64; 4]>| {
+        b.map(|v| json!([round1(v[0]), round1(v[1]), round1(v[2]), round1(v[3])]))
+    };
+    Ok(json!({
+        "path": path,
+        "page": page,
+        "mediaBox": box_arr(media),
+        "cropBox": box_arr(crop),
+        "cropped": crop.is_some(),
+        "rotation": rotation
+    }))
+}
+
 fn tool_flatten(args: &Value) -> Result<Value, String> {
     let path = req_str(args, "path")?;
     let dest = optional_dest(args, &path, "-flat.pdf")?;
     ensure_distinct(&path, &dest)?;
     let r = crate::form::flatten_form(path, dest.clone(), "{\"fields\":[]}".into())?;
     Ok(json!({ "dest": dest, "fields": r.fields, "bytes": r.bytes }))
+}
+
+fn tool_list_bookmarks(args: &Value) -> Result<Value, String> {
+    let path = req_str(args, "path")?;
+    let bookmarks = crate::bookmarks::list_bookmarks(&path)?;
+    Ok(json!({ "path": path, "count": bookmarks.len(), "bookmarks": bookmarks }))
+}
+
+fn tool_add_bookmark(args: &Value) -> Result<Value, String> {
+    let path = req_str(args, "path")?;
+    let page = args
+        .get("page")
+        .and_then(Value::as_u64)
+        .ok_or("缺少页码 page")? as u32;
+    let name = args.get("name").and_then(Value::as_str).unwrap_or("书签").to_string();
+    let note = args.get("note").and_then(Value::as_str).unwrap_or("").to_string();
+    let scroll_offset = args.get("scrollOffset").and_then(Value::as_f64).unwrap_or(0.0);
+    let record = crate::bookmarks::add_bookmark(&path, page, &name, &note, scroll_offset)?;
+    Ok(json!({ "bookmark": record }))
+}
+
+fn tool_export_bookmarks(args: &Value) -> Result<Value, String> {
+    let path = req_str(args, "path")?;
+    let format = args.get("format").and_then(Value::as_str).unwrap_or("json");
+    if format != "json" && format != "csv" {
+        return Err("format 只支持 json 或 csv".into());
+    }
+    let path_buf = PathBuf::from(&path);
+    let stem = path_buf
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .ok_or("原文件路径没有文件名")?;
+    let suffix = if format == "csv" { "-bookmarks.csv" } else { "-bookmarks.json" };
+    let dest = match args.get("dest").and_then(Value::as_str) {
+        Some(v) if !v.trim().is_empty() => v.to_string(),
+        _ => {
+            let mut p = PathBuf::from(&path);
+            p.set_file_name(format!("{stem}{suffix}"));
+            p.to_string_lossy().to_string()
+        }
+    };
+    let (dest, bytes) = crate::bookmarks::export_bookmarks(&path, &dest, format)?;
+    let count = crate::bookmarks::list_bookmarks(&path)?.len();
+    Ok(json!({ "dest": dest, "format": format, "count": count, "bytes": bytes }))
 }
 
 /* ------------------------------------------------------------------ */
@@ -619,10 +736,10 @@ mod tests {
     }
 
     #[test]
-    fn exposes_eight_tools() {
+    fn exposes_twelve_tools() {
         let defs = tool_definitions();
         let list = defs.as_array().unwrap();
-        assert_eq!(list.len(), 8);
+        assert_eq!(list.len(), 12);
         let names: Vec<&str> = list
             .iter()
             .filter_map(|t| t.get("name").and_then(Value::as_str))
@@ -635,7 +752,11 @@ mod tests {
             "voluma_merge_pdfs",
             "voluma_split_pdf",
             "voluma_crop_pages",
+            "voluma_crop_info",
             "voluma_flatten_form",
+            "voluma_list_bookmarks",
+            "voluma_add_bookmark",
+            "voluma_export_bookmarks",
         ] {
             assert!(names.contains(&name), "缺少工具 {name}");
         }

@@ -1,6 +1,6 @@
 [package]
 name = "voluma"
-version = "1.1.0"
+version = "1.4.0"
 description = "Voluma - 小方工作室 PDF 工作台"
 authors = ["小方工作室"]
 edition = "2021"

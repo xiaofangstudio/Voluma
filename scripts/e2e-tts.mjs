@@ -1,11 +1,13 @@
 import puppeteer from 'puppeteer-core';
+const CDP_PORT = process.env.VOLUMA_CDP || "9444";
 import path from 'node:path';
+import { clickRibbonTab } from './lib-browser.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const root = path.resolve('.');
 const sample = path.join(root, 'assets', 'M8-朗读样本.pdf');
 
-const b = await puppeteer.connect({ browserURL: 'http://127.0.0.1:9444', defaultViewport: null });
+const b = await puppeteer.connect({ browserURL: `http://127.0.0.1:${CDP_PORT}`, defaultViewport: null });
 const p = (await b.pages()).find((x) => x.url().includes('tauri'));
 if (!p) throw new Error('Voluma WebView not found on port 9444');
 await p.setViewport({ width: 1280, height: 820 });
@@ -75,6 +77,7 @@ if (fit.overflow.length) throw new Error(`toolbar overflow: ${fit.overflow.join(
 console.log('toolbar:', fit.width, fit.count, 'buttons, no overflow');
 
 /* 打开朗读条，系统语音列表 */
+await clickRibbonTab(p, '注释');
 await p.click('button[aria-label="朗读"]');
 await p.waitForSelector('.tts-bar', { timeout: 5000 });
 await sleep(600);
@@ -164,6 +167,7 @@ await p.waitForSelector('.recent-row', { timeout: 10000 });
 await p.click('.recent-row');
 await p.waitForFunction(() => document.querySelectorAll('.page-wrap canvas').length > 0, { timeout: 20000 });
 await sleep(600);
+await clickRibbonTab(p, '注释');
 await p.click('button[aria-label="朗读"]');
 await sleep(500);
 const persisted = await p.evaluate(() => ({

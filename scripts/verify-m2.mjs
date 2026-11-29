@@ -1,20 +1,17 @@
-import puppeteer from "puppeteer-core";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mkdir } from "node:fs/promises";
+import { launchBrowser, openAnnotTab, openHomeTab } from "./lib-browser.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const shots = path.join(root, "review-m2");
 await mkdir(shots, { recursive: true });
 
-const EDGE = "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
 const sample = path.join(root, "assets", "M0-阅读样本.pdf");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const errors = [];
 
-const browser = await puppeteer.launch({
-  executablePath: EDGE,
-  headless: true,
+const browser = await launchBrowser({
   defaultViewport: { width: 1280, height: 820 },
   args: ["--no-first-run", "--force-color-profile=srgb"],
 });
@@ -32,6 +29,7 @@ try {
     timeout: 20000,
   });
   await sleep(800);
+  await openAnnotTab(page);
 
   const wrap = await page.evaluate(() => {
     const el = document.querySelector(".page-wrap");
@@ -145,6 +143,7 @@ try {
   }));
 
   // 连续模式重绘
+  await openHomeTab(page);
   await page.click('button[aria-label="连续"]');
   await sleep(1200);
   await page.evaluate(() => {

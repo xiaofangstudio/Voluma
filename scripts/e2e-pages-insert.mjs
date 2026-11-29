@@ -1,11 +1,12 @@
 import puppeteer from 'puppeteer-core';
+const CDP_PORT = process.env.VOLUMA_CDP || "9444";
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 const sleep=(ms)=>new Promise(r=>setTimeout(r,ms));
 const pdf=path.resolve('assets/M0-阅读样本.pdf');
 const img=path.resolve('review-m2/40-page-manager.png');
 const fill=(title,p)=>{console.log(execFileSync('pwsh',['-NoProfile','-File','scripts/fill-file-dialog.ps1','-Title',title,'-Path',p],{encoding:'utf8'}));};
-const b=await puppeteer.connect({browserURL:'http://127.0.0.1:9333',defaultViewport:null});
+const b=await puppeteer.connect({browserURL:`http://127.0.0.1:${CDP_PORT}`,defaultViewport:null});
 const p=(await b.pages()).find(x=>x.url().includes('1420')||x.url().includes('tauri'));
 p.on('dialog',async d=>{ console.log('dialog',d.message()); await d.accept(); });
 await p.evaluate((pdfPath)=>{localStorage.setItem('voluma.recents.v1',JSON.stringify([{path:pdfPath,name:'pages-insert',size:4684,pages:5,lastPage:1,zoom:100,updatedAt:Date.now()}]))},path.resolve('tmp-e2e/pages-insert.pdf'));

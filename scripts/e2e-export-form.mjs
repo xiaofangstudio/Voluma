@@ -1,4 +1,5 @@
 import puppeteer from 'puppeteer-core';
+const CDP_PORT = process.env.VOLUMA_CDP || "9444";
 import path from 'node:path';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -10,7 +11,7 @@ fs.copyFileSync(path.resolve('assets/M3-表单样本.pdf'), src);
 try { fs.rmSync(dest, { force: true }); } catch {}
 const fill = (title, p) => console.log(execFileSync('pwsh', ['-NoProfile', '-File', 'scripts/fill-file-dialog.ps1', '-Title', title, '-Path', p], { encoding: 'utf8' }));
 
-const b = await puppeteer.connect({ browserURL: 'http://127.0.0.1:9333', defaultViewport: null });
+const b = await puppeteer.connect({ browserURL: `http://127.0.0.1:${CDP_PORT}`, defaultViewport: null });
 const p = (await b.pages()).find((x) => x.url().includes('1420') || x.url().includes('tauri'));
 await p.evaluate((pdfPath) => {
   localStorage.setItem('voluma.recents.v1', JSON.stringify([{ path: pdfPath, name: 'clean-form', size: 8173, pages: 1, lastPage: 1, zoom: 100, updatedAt: Date.now() }]));

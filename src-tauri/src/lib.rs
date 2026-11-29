@@ -56,7 +56,9 @@ pub fn run() {
             pages::document_page_count,
             form::save_form_values,
             form::flatten_form,
-            export::export_without_annotations
+            export::export_without_annotations,
+            bookmarks::bookmarks_load,
+            bookmarks::bookmarks_save
         ])
         .run(tauri::generate_context!())
         .expect("运行 Voluma 时出错");
@@ -69,6 +71,7 @@ pub fn run() {
 mod pages;
 mod form;
 mod export;
+mod bookmarks;
 
 /* ------------------------------------------------------------------ */
 /* 自带 MCP：同一个 exe 用 --mcp 启动 stdio 服务                         */

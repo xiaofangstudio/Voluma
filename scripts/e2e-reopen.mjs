@@ -1,7 +1,8 @@
 import puppeteer from 'puppeteer-core';
+const CDP_PORT = process.env.VOLUMA_CDP || "9444";
 const sleep=(ms)=>new Promise(r=>setTimeout(r,ms));
-const b=await puppeteer.connect({browserURL:'http://127.0.0.1:9333',defaultViewport:null});
-const p=(await b.pages()).find(x=>x.url().includes('1420'));
+const b=await puppeteer.connect({browserURL:`http://127.0.0.1:${CDP_PORT}`,defaultViewport:null});
+const p=(await b.pages()).find(x=>x.url().includes('1420')||x.url().includes('tauri'));
 const hasClose=await p.$('button[aria-label="关闭文档"]');
 if(hasClose){await hasClose.click(); await sleep(900);}
 await p.waitForSelector('.welcome',{timeout:10000});

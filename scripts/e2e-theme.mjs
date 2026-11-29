@@ -1,12 +1,14 @@
 import puppeteer from 'puppeteer-core';
+const CDP_PORT = process.env.VOLUMA_CDP || "9444";
 import path from 'node:path';
+import { clickRibbonTab } from './lib-browser.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const root = path.resolve('.');
 const sample = path.join(root, 'assets', 'M0-阅读样本.pdf');
 const formSample = path.join(root, 'assets', 'M3-表单样本.pdf');
 
-const b = await puppeteer.connect({ browserURL: 'http://127.0.0.1:9444', defaultViewport: null });
+const b = await puppeteer.connect({ browserURL: `http://127.0.0.1:${CDP_PORT}`, defaultViewport: null });
 const p = (await b.pages()).find((x) => x.url().includes('tauri'));
 if (!p) throw new Error('Voluma WebView not found on port 9444');
 
@@ -127,6 +129,7 @@ await p.click('button[aria-label="关闭页面管理"]');
 await sleep(300);
 
 /* 深色 PDF 工具 */
+await clickRibbonTab(p, '页面');
 await p.click('button[aria-label="PDF 工具"]');
 await p.waitForSelector('.tk', { timeout: 8000 });
 await sleep(600);
@@ -135,6 +138,7 @@ await p.click('button[aria-label="关闭工具"]');
 await sleep(300);
 
 /* 深色打印面板 */
+await clickRibbonTab(p, '开始');
 await p.click('button[aria-label="打印"]');
 await p.waitForSelector('.print-panel', { timeout: 8000 });
 await sleep(400);
@@ -143,6 +147,7 @@ await p.click('button[aria-label="关闭打印面板"]');
 await sleep(300);
 
 /* 深色注释工具条 */
+await clickRibbonTab(p, '注释');
 await p.click('button[aria-label="高亮"]');
 await sleep(500);
 await park();

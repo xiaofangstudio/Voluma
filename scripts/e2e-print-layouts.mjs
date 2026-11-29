@@ -1,9 +1,10 @@
 import puppeteer from 'puppeteer-core';
+const CDP_PORT = process.env.VOLUMA_CDP || "9444";
 import path from 'node:path';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const sample = path.resolve('assets/M0-阅读样本.pdf');
 
-const b = await puppeteer.connect({ browserURL: 'http://127.0.0.1:9333', defaultViewport: null });
+const b = await puppeteer.connect({ browserURL: `http://127.0.0.1:${CDP_PORT}`, defaultViewport: null });
 const p = (await b.pages()).find((x) => x.url().includes('1420') || x.url().includes('tauri'));
 await p.evaluate((pdfPath) => {
   localStorage.setItem('voluma.recents.v1', JSON.stringify([{ path: pdfPath, name: 'M0-阅读样本', size: 4764, pages: 5, lastPage: 1, zoom: 100, updatedAt: Date.now() }]));

@@ -10,3 +10,8 @@ tmp-e2e/
 
 # ---- NSIS 安装包（走 Release，不入库）----
 Voluma_*_x64-setup.exe
+
+# ---- 便携 Chrome 下载与开发日志 ----
+chrome/
+dev-*.err
+

@@ -1,13 +1,15 @@
 import puppeteer from "puppeteer-core";
+const CDP_PORT = process.env.VOLUMA_CDP || "9444";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { clickRibbonTab } from "./lib-browser.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const target = path.join(root, "tmp-e2e", "annot-e2e.pdf");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const browser = await puppeteer.connect({
-  browserURL: "http://127.0.0.1:9333",
+  browserURL: `http://127.0.0.1:${CDP_PORT}`,
   defaultViewport: null,
 });
 
@@ -18,6 +20,8 @@ page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
 page.on("pageerror", (e) => errors.push(String(e)));
 
 try {
+  await page.evaluate(() => document.querySelector('button[aria-label="关闭文档"]')?.click());
+  await sleep(1200);
   await page.waitForSelector(".welcome", { timeout: 40000 });
   await page.evaluate((pdfPath) => {
     localStorage.setItem(
@@ -59,6 +63,7 @@ try {
     return { x: r.x, y: r.y, w: r.width, h: r.height };
   });
 
+  await clickRibbonTab(page, "注释");
   await page.click('button[aria-label="高亮"]');
   await sleep(200);
   await page.mouse.move(line.x + 2, line.y + line.h / 2);

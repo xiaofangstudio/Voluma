@@ -1,17 +1,14 @@
-import puppeteer from "puppeteer-core";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mkdir } from "node:fs/promises";
+import { launchBrowser, openAnnotTab } from "./lib-browser.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const shots = path.join(root, "review-m2");
 await mkdir(shots, { recursive: true });
-const EDGE = "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const browser = await puppeteer.launch({
-  executablePath: EDGE,
-  headless: true,
+const browser = await launchBrowser({
   defaultViewport: { width: 1280, height: 820 },
   args: ["--no-first-run", "--force-color-profile=srgb"],
 });
@@ -29,6 +26,7 @@ try {
     timeout: 20000,
   });
   await sleep(800);
+  await openAnnotTab(page);
 
   const wrap = await page.evaluate(() => {
     const r = document.querySelector(".page-wrap").getBoundingClientRect();
@@ -116,11 +114,10 @@ try {
   await page.setViewport({ width: 900, height: 700 });
   await sleep(700);
   await page.screenshot({ path: path.join(shots, "29-min-window.png") });
-  const min = await page.evaluate(() => ({
-    bar: document.querySelector(".iconbar").scrollWidth,
-    view: document.querySelector(".iconbar").clientWidth,
-    overflow: document.querySelector(".iconbar").scrollWidth > document.querySelector(".iconbar").clientWidth,
-  }));
+  const min = await page.evaluate(() => {
+    const bar = document.querySelector(".vol-ribbon") || document.querySelector(".vol-header");
+    return { bar: bar.scrollWidth, view: bar.clientWidth, overflow: bar.scrollWidth > bar.clientWidth };
+  });
 
   console.info(JSON.stringify({ result, min, errors }, null, 2));
 } finally {

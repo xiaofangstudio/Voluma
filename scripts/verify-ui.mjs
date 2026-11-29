@@ -1,20 +1,17 @@
-import puppeteer from "puppeteer-core";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mkdir } from "node:fs/promises";
+import { launchBrowser } from "./lib-browser.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const shots = path.join(root, "review");
 await mkdir(shots, { recursive: true });
 
-const EDGE = "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
 const url = "http://localhost:1420";
 const sample = path.join(root, "assets", "M0-阅读样本.pdf");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const browser = await puppeteer.launch({
-  executablePath: EDGE,
-  headless: true,
+const browser = await launchBrowser({
   defaultViewport: { width: 1280, height: 820 },
   args: ["--no-first-run", "--force-color-profile=srgb"],
 });

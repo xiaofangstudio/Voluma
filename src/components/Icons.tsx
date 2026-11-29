@@ -326,6 +326,14 @@ export const IconStop = (p: Props) => (
   </Svg>
 );
 
+/** 书签：缎带 + 燕尾切口 */
+export const IconBookmark = (p: Props) => (
+  <Svg {...p}>
+    <path {...stroke} d="M5.4 3.2h9.2v13.6l-4.6-3.6-4.6 3.6z" />
+    <path {...stroke} d="M8.2 7.4h3.6" />
+  </Svg>
+);
+
 export const BrandMark = ({ size = 20, className }: Props) => (
   <svg
     className={className}

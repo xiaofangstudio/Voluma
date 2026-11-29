@@ -147,7 +147,7 @@ M2 出口：八种注释工具 + 注释列表面板 + 自动保存；**注释直
 
 实测数据（`verify-m2.mjs`，浏览器预览模式）：高亮 1、矩形 1、画笔 1、便签 1，共 4 条；列表 4 行；改色第 3 色生效；删除后剩 3 条；连续模式第 1 页 3 条注释随页重绘；`consoleErrors=[]`。
 
-Tauri 端到端（测试副本 `tmp-e2e/annot-e2e.pdf`）：WebView2 调试端口 9333，打开 → 高亮 → 自动保存 → `read_annotations` 回读到同一条 `voluma-…`；再画矩形 → 第二次保存后磁盘上 2 条，且 `.bak` 仍是首次保存前的原件大小。
+Tauri 端到端（测试副本 `tmp-e2e/annot-e2e.pdf`）：WebView2 调试端口由环境变量 `VOLUMA_CDP` 指定、默认 9444，打开 → 高亮 → 自动保存 → `read_annotations` 回读到同一条 `voluma-…`；再画矩形 → 第二次保存后磁盘上 2 条，且 `.bak` 仍是首次保存前的原件大小。
 
 Release 端到端（`e2e-release-page5.mjs`，4.16 MB / 4,364,288 字节）：真实 `Voluma.exe` 打开 5 页样本第 5 页 → 落便签 → 自动保存 → 关闭重开最近文件，第 5 页便签回显且状态「已保存」；用 PDF.js 复核磁盘文件，第 5 页得到 1 条 `/Subtype /Text`、`contentsObj` 为原文、`hasAppearance=true`。
 
@@ -387,4 +387,84 @@ Release 数据：`npx tauri build --no-bundle` 1m50s，`Voluma.exe` 5,124,608 �
 - M8：~~朗读（系统 TTS 逐段读）~~（已完成，暂停/继续/跳段/停止、跨页自动、页内高亮、偏好持久化）；逐字高亮、音频导出、OCR 取词待做
 - 未做但已知：撤销/重做、注释文字二次编辑、跨页选区拆成多条、增量保存、加密 PDF 写入。
 
-*2026-11-24 ｜ M8 朗读完成，系统 TTS 逐段读 + 页内高亮，UI / 跨页 / 窄窗全过*
+## 十七 1.3.0 书签与第二轮回归收尾
+
+### 书签（M9）
+
+- 指纹 = 规范化路径 + 文件大小 + 修改时间毫秒，FNV-1a 64 位十六进制；条目内保留 `path/size/mtime_ms`，同路径 + 同大小兜底；持久化到 `%APPDATA%\com.fangstudio.voluma\bookmarks.json`。不写 PDF 本体、不生成 sidecar、不使用自造文件后缀。
+- MCP 新增 `voluma_list_bookmarks` / `voluma_add_bookmark`（按记录 id 幂等，不碰 GUI 会话状态）/ `voluma_export_bookmarks`；工具总数由 8 扩到 11。
+- `scripts/e2e-1.3.mjs` 22 PASS / 0 FAIL；`scripts/e2e-mcp.mjs` 0 FAIL。
+
+### 打印分页回归根因（M4 复核）
+
+- 现象：全部页 / 2-up / 4-up 三种版式都只出 1 张纸，2-up 输出仍是 A4 纵向。
+- 根因：屏幕模式 `body/#root` 用 `overflow:hidden` + 固定高度裁掉滚动区；`@media print` 原先只重置了 `margin/padding/font-size/line-height`，没有放开 `overflow/height/width`，后续 sheet 被裁在第一页可视高度内，Chromium 只排出第一页。
+- 修复：`@media print` 对 `html,body` 补 `overflow: visible !important; height: auto !important; width: auto !important`；`#root` 保持 `display: none`。
+- 复核：`e2e-print-paginate.mjs` 全部 5 页、2-up 3 张（842×595 横版）、4-up 2 张（595×842 纵版）；脚本另补版式方向断言（2-up 必须宽 > 高，其余高 > 宽），不通过即抛错。
+
+### aria-label 兼容恢复
+
+- `RibbonTool` 增加 `ariaLabel` prop，按钮渲染 `aria-label = ariaLabel ?? label`；`title` 仍为 `hint ?? label`。
+- 别名映射：合并/拆分 → `PDF 工具`；表单字段 → `表单`；去注释导出 → `导出无注释版`；导出文本 → `导出纯文本`；双页 → `双页对开`；夜间 → `夜间反转`；其余工具 aria-label 回落到 label（连续 / 目录 / 缩略图 / 搜索 / 注释列表 / 页面管理 / 打印 / 高亮 / 矩形 / 椭圆 / 画笔 / 便签 / 图钉 / 朗读 / 封面单页 / 适应宽度 / 单页）。
+- 面板关闭按钮沿用：`关闭表单` / `关闭页面管理` / `关闭工具` / `关闭打印面板` / `关闭朗读` / `关闭文档`；朗读条 `下一段` / `停止朗读`；页码栏 `页码` / `上一页` / `下一页`；主题按钮 aria-label 以 `界面主题` 开头。
+- 标注工具（高亮 / 下划线 / 删除线 / 矩形 / 椭圆 / 画笔 / 便签 / 图钉）与朗读按钮位于「注释」页签；旧脚本点这些工具前先切到对应功能区页签（脚本侧前置导航，未降低断言、未跳过用例）。
+
+### CDP 端口可配置
+
+- 所有 CDP 脚本端口改读环境变量 `VOLUMA_CDP`，默认 `9444`；不再硬编码 9333（9333 被 Chapter 的 adb forward 占用）。未占用 9445–9473。
+
+### 本轮发布件（1.3.0 按新代码重出）
+
+- `npm run build`：59 模块，主包 JS 594.07 kB（gzip 184.64 kB），CSS 58.07 kB（gzip 11.29 kB），pdf.worker 1375.84 kB；`cargo test --lib` 30 passed / 0 failed。
+- `Voluma.exe` 5,180,928 字节，SHA256 `6BC84EFC52420BA2B3C02F34800EEE5D207BA2D986DF7F26688280C976236AB1`。
+- `Voluma_1.3.0_x64-setup.exe` 2,111,548 字节，SHA256 `FE9B11FE4BEECBD69AFF6ED6A6C369773823A6678C028A31A3B81994F0BBCD8B`。
+- `Voluma-1.3.0-portable-win64.zip` 2,495,808 字节，SHA256 `B4A3CA47500604FDE36C88D968912C7820B815F35973E78CD24D07769AA01BC0`。
+- 便携包内含 `Voluma.exe` + `LICENSE` + `release-1.3.0.sha256`（仅 exe 哈希一行）+ `release-notes-voluma-1.3.0.md`；套件根目录副本已覆盖，旧版安装包 / 便携包已清。
+
+### 仍卡住
+
+- `e2e-print-dialog.mjs`：真实 `window.print()` 打开 WebView2 原生打印预览后，渲染进程消息循环被模态预览阻塞，CDP `Runtime.callFunctionOn` 超时；预览目标页在自动化会话内不自动关闭，后续脚本需重启实例清场。断言未删，留待真机预览手动复验。
+
+## 十八 1.4.0 页面裁边（CropBox）与打印替身验证
+
+### 裁边功能
+
+- **作用域**：当前页 / 全部页，面板内切换；四边（上、右、下、左）边距单位 pt（PDF 点），独立输入，范围 0–200。
+- **输入校验**：非数字、负数、超 200pt、裁完任意一边不足 18pt 一律拦截并在提示行标红；非法状态下「导出裁边 PDF」禁用。
+- **画布即时预览**：边距一变，阅读画布立即按可视区域收窄（内层完整页面 + 裁剪视口），不是只在导出时生效。
+- **撤销规则**：一次打开裁边面板后的所有连续调整合并为一条完整操作；`Ctrl+Z`（或面板「撤销」）整体回退到裁边前的边距与画布状态。「恢复整页」清空四边边距。关闭面板即放弃本次未导出的调整。
+- **导出**：生成新 PDF，每页写入正确 CropBox；MediaBox 保持原页面尺寸（除非该页原本就不同）。不改写原文件，导出仍为标准 `.pdf`，不自造后缀。
+- **回读断言**：`e2e-1.4.mjs` 用 pdf-lib 解析导出件，逐页比对 CropBox 与设置值（20pt 四边 → 572×752），并断言 MediaBox 未被错误覆盖（612×792）；重开导出件后可视区域仍为裁后尺寸。
+
+### MCP
+
+- 新增只读工具 `voluma_crop_info`：入参 `path`、`page`（1-based），返回 `mediaBox` / `cropBox`（PDF 坐标 `[x0,y0,x1,y1]`，pt）、`cropped`、`rotation`。
+- 裁边写能力不通过 MCP 暴露：按会话的实时预览、撤销与导出在 GUI 工作台内完成；脚本化写新文件继续用 `voluma_crop_pages`。工具总数 11 → 12。
+
+### 打印对话框替身验证（替换上一轮唯一 BLOCKED 项）
+
+- 背景：真实 `window.print()` 打开 WebView2 原生打印预览后，渲染进程消息循环被模态预览阻塞，CDP `Runtime.callFunctionOn` 超时，预览目标页在自动化会话内不自动关闭。
+- 替身做法：`e2e-print-dialog.mjs` 先把 `window.print` 替换为只记录调用次数的替身，再直接驱动打印面板 → 打印 DOM 构建与分页路径；断言 fit 5 个打印页、two 3 张纸（5 单元格）、four 2 张纸（5 单元格），并校验打印 DOM 清场。断言未删、未跳过用例。
+
+**真机手测（人工复验，步骤与预期）**：
+
+1. 打开 `assets/M0-阅读样本.pdf`，按 `Ctrl+P` 打开打印面板。
+2. 版式分别选「适应纸张 / 每张 2 页 / 每张 4 页」，点「打印」。
+3. 预期：系统打印预览正常弹出；适应纸张 5 页、2-up 3 张纸（横版）、4-up 2 张纸（纵版）；页面内容、高亮与表单当前值随页输出；取消预览后回到阅读器，打印 DOM 已清场、无残留预览页。
+4. 若预览长时间不弹或 CDP 会话卡住，重启 Voluma 实例清场即可，不影响导出与其余路径。
+
+### 本轮构建与测试数据
+
+- `npm run build`：61 模块，主包 JS 600.84 kB（gzip 186.90 kB），CSS 58.07 kB（gzip 11.29 kB），pdf.worker 1375.84 kB。
+- `cargo test --lib`：30 passed / 0 failed。
+- `scripts/e2e-1.4.mjs`：15 PASS / 0 FAIL；`scripts/e2e-mcp.mjs` 0 FAIL（12 工具）；31 个既有脚本全部 PASS，`e2e-1.3` 22 / 0。
+
+### 本轮发布件（1.4.0）
+
+- `Voluma.exe` 5,187,584 字节，SHA256 `3E6DC3B0A4FF834BC2F4430B8C697DF90581498697B22F590203C25FA83226F7`。
+- `Voluma_1.4.0_x64-setup.exe` 2,114,532 字节，SHA256 `34FFBCE92B9ADC4E1F8D78B2D8D9F97B34B4F176B3D6583C3D262ED2394B9485`。
+- `Voluma-1.4.0-portable-win64.zip` 2,498,788 字节，SHA256 `C7042A1E0436A8CCC9656455C61191750D0411317825CC738CDC7A828C41E75B`。
+- 便携包内含 `Voluma.exe` + `LICENSE` + `release-1.4.0.sha256`（仅 exe 哈希一行）+ `release-notes-voluma-1.4.0.md`；包内 exe 哈希与发布件 exe 一致。
+- 静默安装烟测退出码 0，安装版 `ProductVersion / FileVersion = 1.4.0`；套件根目录副本已覆盖，旧 1.3.0 安装包 / 便携包已清。
+
+*2026-11-29 ｜ 1.4.0 裁边完成：单页/全部页四边 pt、即时预览、可撤销、CropBox 导出回读；打印对话框改替身验证，31 脚本全过*

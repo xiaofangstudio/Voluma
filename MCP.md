@@ -33,11 +33,17 @@ Claude Desktop / Cursor / 其他支持 stdio MCP 的客户端：
 | `voluma_merge_pdfs` | 按 `inputs` 顺序合并多个 PDF | 写新文件 |
 | `voluma_split_pdf` | 按每份页数或自定义区间拆分，输出到指定目录 | 写多个新文件 |
 | `voluma_crop_pages` | 四边按毫米内缩裁切，只改 CropBox | 写新文件 |
+| `voluma_crop_info` | 只读：读某页当前 MediaBox / CropBox（pt 坐标）与旋转角 | 只读 |
 | `voluma_flatten_form` | 把 AcroForm 按当前值展平（含中文矢量） | 写新文件 |
+| `voluma_list_bookmarks` | 列出某 PDF 的按页阅读书签（页码 / 名称 / 备注 / 创建时间 / 滚动偏移） | 只读 |
+| `voluma_add_bookmark` | 向某 PDF 书签集合追加一条书签，按记录 id 幂等，不触碰 GUI 会话状态 | 写本地书签库 |
+| `voluma_export_bookmarks` | 把书签集合导出为 `.json` 或 `.csv` 数据交换文件 | 写新文件 |
 
 所有路径都用本机绝对路径。`voluma_apply_page_plan` 默认 `backup=false`，要留底传 `backup=true`；合并 / 拆分 / 裁切只生成新文件，不碰原件。
 
 裁剪的 `margins` 是视觉方向的上 / 右 / 下 / 左，单位毫米，即使页面有 90° / 180° / 270° 旋转也按用户看到的方向算。拆分默认输出到原文件目录，重名自动加序号，不覆盖已有文件。
+
+`voluma_crop_info` 是只读查询，返回 `mediaBox` / `cropBox`（PDF 坐标 `[x0, y0, x1, y1]`，单位 pt）与 `rotation`；`cropped=true` 表示页面带显式 CropBox。裁边的写能力不在 MCP 暴露：按会话的实时预览、撤销与导出请在 GUI 工作台内完成；需要脚本化写新文件时使用 `voluma_crop_pages`。
 
 ## 示例
 
@@ -74,14 +80,30 @@ Claude Desktop / Cursor / 其他支持 stdio MCP 的客户端：
 ```
 
 ```json
+{"name":"voluma_crop_info","arguments":{"path":"D:\\书\\扫描件.pdf","page":1}}
+```
+
+```json
 {"name":"voluma_flatten_form","arguments":{"path":"D:\\书\\表单.pdf","dest":"D:\\书\\表单-展平.pdf"}}
+```
+
+```json
+{"name":"voluma_list_bookmarks","arguments":{"path":"D:\\书\\样本.pdf"}}
+```
+
+```json
+{"name":"voluma_add_bookmark","arguments":{"path":"D:\\书\\样本.pdf","page":3,"name":"第三章开头","note":"重点章节","scrollOffset":120}}
+```
+
+```json
+{"name":"voluma_export_bookmarks","arguments":{"path":"D:\\书\\样本.pdf","dest":"D:\\书\\样本-bookmarks.json","format":"json"}}
 ```
 
 ## 协议
 
 - JSON-RPC 2.0，一行一个 JSON 对象，UTF-8。
 - 支持 `initialize`、`notifications/initialized`、`ping`、`tools/list`、`tools/call`。
-- 服务信息：`name=voluma`、`version=0.1.0`。
+- 服务信息：`name=voluma`、`version=1.4.0`。
 - 日志只走 stderr，stdout 全部留给协议。
 
 ## 边界

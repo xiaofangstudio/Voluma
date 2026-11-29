@@ -1,9 +1,10 @@
 import puppeteer from 'puppeteer-core';
+const CDP_PORT = process.env.VOLUMA_CDP || "9444";
 import path from 'node:path';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const sample = path.resolve('assets/M0-阅读样本.pdf');
-const b = await puppeteer.connect({ browserURL: 'http://127.0.0.1:9333', defaultViewport: null });
+const b = await puppeteer.connect({ browserURL: `http://127.0.0.1:${CDP_PORT}`, defaultViewport: null });
 const p = (await b.pages()).find((x) => x.url().includes('1420') || x.url().includes('tauri'));
 p.on('dialog', async (d) => { console.log('dialog', d.message()); await d.accept(); });
 

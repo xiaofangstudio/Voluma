@@ -1,7 +1,7 @@
-import React from "react";
-import {
+import React from "react";import {
   BrandMark,
   IconAnnotList,
+  IconBookmark,
   IconClose,
   IconContinuous,
   IconCover,
@@ -35,7 +35,7 @@ import type { AnnotKind } from "../lib/annots";
 import ThemeMenu from "./ThemeMenu";
 
 export type ViewMode = "continuous" | "single" | "double";
-export type PanelKind = "outline" | "thumbs" | "search" | "annots" | null;
+export type PanelKind = "outline" | "thumbs" | "search" | "annots" | "bookmarks" | null;
 export type AnnotTool = AnnotKind | "none";
 export type SaveState = "idle" | "dirty" | "saving" | "saved" | "error" | "preview";
 
@@ -50,6 +50,7 @@ type Props = {
   saveState: SaveState;
   pagesOpen: boolean;
   toolsOpen: boolean;
+  cropOpen: boolean;
   ttsOpen: boolean;
   formsOpen: boolean;
   printOpen: boolean;
@@ -67,6 +68,7 @@ type Props = {
   onTool: (t: AnnotTool) => void;
   onPages: () => void;
   onTools: () => void;
+  onCrop: () => void;
   onTts: () => void;
   onForms: () => void;
   onPrint: () => void;
@@ -104,6 +106,50 @@ function Tip({ text, keyHint }: { text: string; keyHint?: string }) {
   );
 }
 
+const TABS = ["开始", "注释", "视图", "页面", "表单", "导出"] as const;
+type RibbonTab = (typeof TABS)[number];
+
+function RibbonGroup({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="rb-group">
+      <div className="rb-group-body">{children}</div>
+      <span className="rb-group-label">{label}</span>
+    </div>
+  );
+}
+
+function RibbonTool({
+  icon,
+  label,
+  onClick,
+  active = false,
+  disabled = false,
+  hint,
+  ariaLabel,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  onClick: () => void;
+  active?: boolean;
+  disabled?: boolean;
+  hint?: string;
+  ariaLabel?: string;
+}) {
+  return (
+    <button
+      className={`rb-tool${active ? " active" : ""}`}
+      onClick={onClick}
+      disabled={disabled}
+      aria-pressed={active}
+      aria-label={ariaLabel ?? label}
+      title={hint ?? label}
+    >
+      {icon}
+      <span>{label}</span>
+    </button>
+  );
+}
+
 export default function TopBar({
   name,
   zoomPct,
@@ -115,6 +161,7 @@ export default function TopBar({
   saveState,
   pagesOpen,
   toolsOpen,
+  cropOpen,
   ttsOpen,
   formsOpen,
   printOpen,
@@ -132,6 +179,7 @@ export default function TopBar({
   onTool,
   onPages,
   onTools,
+  onCrop,
   onTts,
   onForms,
   onPrint,
@@ -139,229 +187,179 @@ export default function TopBar({
   onExportText,
   onClose,
 }: Props) {
+  const [tab, setTab] = React.useState<RibbonTab>("开始");
+
   return (
-    <header className="iconbar">
-      <BrandMark size={20} className="brand" />
-      <div className="docname" title={name}>
-        {name}
-      </div>
-      {saveState !== "idle" && (
-        <span className={`save-chip ${saveState}`} title="注释会直接写入 PDF">
-          {SAVE_TEXT[saveState]}
-        </span>
-      )}
-
-      <div className="group" role="group" aria-label="文件">
-        <button className="iconbtn" onClick={onOpen} aria-label="打开">
-          <IconOpen />
-          <Tip text="打开" keyHint="Ctrl+O" />
-        </button>
-      </div>
-      <span className="sep" />
-
-      <div className="group" role="group" aria-label="视图">
-        <button className="iconbtn" onClick={onZoomOut} aria-label="缩小">
-          <IconZoomOut />
-          <Tip text={`缩小 · ${zoomPct}%`} keyHint="Ctrl+-" />
-        </button>
-        <button className="iconbtn" onClick={onZoomIn} aria-label="放大">
-          <IconZoomIn />
-          <Tip text={`放大 · ${zoomPct}%`} keyHint="Ctrl+=" />
-        </button>
-        <button className="iconbtn" onClick={onFit} aria-label="适应宽度">
-          <IconFitWidth />
-          <Tip text="适应宽度" keyHint="Ctrl+1" />
-        </button>
-        <span className="sep" />
-        <button
-          className="iconbtn"
-          onClick={() => onMode("continuous")}
-          aria-pressed={mode === "continuous"}
-          aria-label="连续"
-        >
-          <IconContinuous />
-          <Tip text="连续滚动" keyHint="Ctrl+3" />
-        </button>
-        <button
-          className="iconbtn"
-          onClick={() => onMode("single")}
-          aria-pressed={mode === "single"}
-          aria-label="单页"
-        >
-          <IconSingle />
-          <Tip text="单页" keyHint="Ctrl+2" />
-        </button>
-        <button
-          className="iconbtn"
-          onClick={() => onMode("double")}
-          aria-pressed={mode === "double"}
-          aria-label="双页对开"
-        >
-          <IconDouble />
-          <Tip text="双页对开" keyHint="Ctrl+2" />
-        </button>
-        <button
-          className="iconbtn"
-          onClick={onToggleCover}
-          disabled={mode !== "double"}
-          aria-pressed={mode === "double" && coverSingle}
-          aria-label="封面单页"
-        >
-          <IconCover />
-          <Tip text={coverSingle ? "封面单独一页（已开）" : "封面与第 2 页并排（已关）"} />
-        </button>
-        <button className="iconbtn" onClick={onNight} aria-pressed={night} aria-label="夜间反转">
-          <IconMoon />
-          <Tip text="夜间反转" keyHint="Ctrl+D" />
-        </button>
+    <header className="ribbon-header">
+      <div className="vol-titlebar">
+        <div className="vol-doc">
+          <BrandMark size={20} className="brand" />
+          <span className="vol-name" title={name}>
+            {name}
+          </span>
+          {saveState !== "idle" && (
+            <span className={`save-chip ${saveState}`} title="注释会直接写入 PDF">
+              {SAVE_TEXT[saveState]}
+            </span>
+          )}
+        </div>
+        <div className="vol-actions">
+          <button className="iconbtn" onClick={onOpen} aria-label="打开">
+            <IconOpen />
+            <Tip text="打开" keyHint="Ctrl+O" />
+          </button>
+          <ThemeMenu />
+          <button className="iconbtn" onClick={onClose} aria-label="关闭文档">
+            <IconClose />
+            <Tip text="关闭文档" keyHint="Esc" />
+          </button>
+        </div>
       </div>
 
-      <span className="sep" />
-
-      <div className="group" role="group" aria-label="注释">
-        {TOOLS.map((t) => (
+      <nav className="vol-tabs" role="tablist" aria-label="功能区页签">
+        {TABS.map((item) => (
           <button
-            key={t.kind}
-            className={`iconbtn${tool === t.kind ? " tool-active" : ""}`}
-            onClick={() => onTool(tool === t.kind ? "none" : t.kind)}
-            aria-label={t.label}
-            aria-pressed={tool === t.kind}
+            key={item}
+            role="tab"
+            aria-selected={tab === item}
+            className={tab === item ? "active" : ""}
+            onClick={() => setTab(item)}
           >
-            {t.icon}
-            <Tip text={t.label} keyHint={t.keyHint} />
+            {item}
           </button>
         ))}
-      </div>
+      </nav>
 
-      <span className="sep" />
+      <div className="vol-ribbon">
+        {tab === "开始" ? (
+          <>
+            <RibbonGroup label="文件">
+              <RibbonTool icon={<IconOpen />} label="打开" onClick={onOpen} />
+              <RibbonTool icon={<IconClose />} label="关闭" onClick={onClose} />
+            </RibbonGroup>
+            <RibbonGroup label="阅读布局">
+              <RibbonTool icon={<IconFitWidth />} label="适应宽度" onClick={onFit} />
+              <RibbonTool icon={<IconContinuous />} label="连续" onClick={() => onMode("continuous")} active={mode === "continuous"} />
+              <RibbonTool icon={<IconSingle />} label="单页" onClick={() => onMode("single")} active={mode === "single"} />
+              <RibbonTool icon={<IconDouble />} label="双页" onClick={() => onMode("double")} active={mode === "double"} ariaLabel="双页对开" />
+            </RibbonGroup>
+            <RibbonGroup label="显示">
+              <RibbonTool icon={<IconCover />} label="封面单页" onClick={onToggleCover} active={mode === "double" && coverSingle} disabled={mode !== "double"} />
+              <RibbonTool icon={<IconMoon />} label="夜间" onClick={onNight} active={night} ariaLabel="夜间反转" />
+              <RibbonTool icon={<IconOutline />} label="目录" onClick={() => onPanel(panel === "outline" ? null : "outline")} active={panel === "outline"} />
+              <RibbonTool icon={<IconThumbs />} label="缩略图" onClick={() => onPanel(panel === "thumbs" ? null : "thumbs")} active={panel === "thumbs"} />
+              <RibbonTool icon={<IconSearch />} label="搜索" onClick={() => onPanel(panel === "search" ? null : "search")} active={panel === "search"} />
+              <RibbonTool icon={<IconAnnotList />} label="注释列表" onClick={() => onPanel(panel === "annots" ? null : "annots")} active={panel === "annots"} />
+              <RibbonTool icon={<IconBookmark />} label="书签" onClick={() => onPanel(panel === "bookmarks" ? null : "bookmarks")} active={panel === "bookmarks"} />
+            </RibbonGroup>
+            <RibbonGroup label="页面">
+              <RibbonTool icon={<IconPages />} label="页面管理" onClick={onPages} active={pagesOpen} />
+              <RibbonTool icon={<IconForm />} label="表单字段" onClick={onForms} active={formsOpen} disabled={formCount === 0} ariaLabel="表单" />
+            </RibbonGroup>
+            <RibbonGroup label="输出">
+              <RibbonTool icon={<IconPrint />} label="打印" onClick={onPrint} active={printOpen} />
+              <RibbonTool icon={<IconExport />} label="去注释导出" onClick={onExport} disabled={exportBusy} ariaLabel="导出无注释版" />
+              <RibbonTool icon={<IconText />} label="导出文本" onClick={onExportText} disabled={textBusy} ariaLabel="导出纯文本" />
+            </RibbonGroup>
+          </>
+        ) : null}
 
-      <div className="group" role="group" aria-label="导航">
-        <button
-          className="iconbtn"
-          onClick={() => onPanel(panel === "outline" ? null : "outline")}
-          aria-pressed={panel === "outline"}
-          aria-label="目录"
-        >
-          <IconOutline />
-          <Tip text="目录" keyHint="F6" />
-        </button>
-        <button
-          className="iconbtn"
-          onClick={() => onPanel(panel === "thumbs" ? null : "thumbs")}
-          aria-pressed={panel === "thumbs"}
-          aria-label="缩略图"
-        >
-          <IconThumbs />
-          <Tip text="缩略图" keyHint="F7" />
-        </button>
-        <button
-          className="iconbtn"
-          onClick={() => onPanel(panel === "search" ? null : "search")}
-          aria-pressed={panel === "search"}
-          aria-label="搜索"
-        >
-          <IconSearch />
-          <Tip text="搜索" keyHint="Ctrl+F" />
-        </button>
-        <button
-          className="iconbtn"
-          onClick={() => onPanel(panel === "annots" ? null : "annots")}
-          aria-pressed={panel === "annots"}
-          aria-label="注释列表"
-        >
-          <IconAnnotList />
-          <Tip text="注释列表" keyHint="F8" />
-        </button>
-      </div>
+        {tab === "注释" ? (
+          <>
+            <RibbonGroup label="标注工具">
+              {TOOLS.map((item) => (
+                <RibbonTool
+                  key={item.kind}
+                  icon={item.icon}
+                  label={item.label}
+                  onClick={() => onTool(tool === item.kind ? "none" : item.kind)}
+                  active={tool === item.kind}
+                  hint={`${item.label} · ${item.keyHint}`}
+                />
+              ))}
+            </RibbonGroup>
+            <RibbonGroup label="注释管理">
+              <RibbonTool icon={<IconAnnotList />} label="注释列表" onClick={() => onPanel(panel === "annots" ? null : "annots")} active={panel === "annots"} />
+              <RibbonTool icon={<IconSpeaker />} label="朗读" onClick={onTts} active={ttsOpen} />
+            </RibbonGroup>
+          </>
+        ) : null}
 
-      <span className="sep" />
+        {tab === "视图" ? (
+          <>
+            <RibbonGroup label="缩放">
+              <RibbonTool icon={<IconZoomOut />} label="缩小" onClick={onZoomOut} hint={`缩小 · ${zoomPct}%`} />
+              <RibbonTool icon={<IconZoomIn />} label="放大" onClick={onZoomIn} hint={`放大 · ${zoomPct}%`} />
+              <RibbonTool icon={<IconFitWidth />} label="适应宽度" onClick={onFit} />
+            </RibbonGroup>
+            <RibbonGroup label="页面布局">
+              <RibbonTool icon={<IconContinuous />} label="连续" onClick={() => onMode("continuous")} active={mode === "continuous"} />
+              <RibbonTool icon={<IconSingle />} label="单页" onClick={() => onMode("single")} active={mode === "single"} />
+              <RibbonTool icon={<IconDouble />} label="双页" onClick={() => onMode("double")} active={mode === "double"} ariaLabel="双页对开" />
+              <RibbonTool icon={<IconCover />} label="封面单页" onClick={onToggleCover} active={mode === "double" && coverSingle} disabled={mode !== "double"} />
+            </RibbonGroup>
+            <RibbonGroup label="导航窗格">
+              <RibbonTool icon={<IconOutline />} label="目录" onClick={() => onPanel(panel === "outline" ? null : "outline")} active={panel === "outline"} />
+              <RibbonTool icon={<IconThumbs />} label="缩略图" onClick={() => onPanel(panel === "thumbs" ? null : "thumbs")} active={panel === "thumbs"} />
+              <RibbonTool icon={<IconSearch />} label="搜索" onClick={() => onPanel(panel === "search" ? null : "search")} active={panel === "search"} />
+              <RibbonTool icon={<IconAnnotList />} label="注释列表" onClick={() => onPanel(panel === "annots" ? null : "annots")} active={panel === "annots"} />
+              <RibbonTool icon={<IconBookmark />} label="书签" onClick={() => onPanel(panel === "bookmarks" ? null : "bookmarks")} active={panel === "bookmarks"} />
+            </RibbonGroup>
+            <RibbonGroup label="显示">
+              <RibbonTool icon={<IconMoon />} label="夜间" onClick={onNight} active={night} ariaLabel="夜间反转" />
+            </RibbonGroup>
+          </>
+        ) : null}
 
-      <div className="group" role="group" aria-label="表单">
-        <button
-          className="iconbtn"
-          onClick={onForms}
-          aria-pressed={formsOpen}
-          aria-label="表单"
-          disabled={!formCount}
-        >
-          <IconForm />
-          {formCount > 0 && <span className="form-count">{formCount}</span>}
-          <Tip text={formCount ? `表单 · ${formCount} 个字段` : "没有表单字段"} keyHint="F10" />
-        </button>
-      </div>
+        {tab === "页面" ? (
+          <>
+            <RibbonGroup label="页面">
+              <RibbonTool icon={<IconPages />} label="页面管理" onClick={onPages} active={pagesOpen} />
+              <RibbonTool icon={<IconThumbs />} label="缩略图" onClick={() => onPanel(panel === "thumbs" ? null : "thumbs")} active={panel === "thumbs"} />
+              <RibbonTool icon={<IconOutline />} label="目录" onClick={() => onPanel(panel === "outline" ? null : "outline")} active={panel === "outline"} />
+            </RibbonGroup>
+            <RibbonGroup label="PDF 工具">
+              <RibbonTool icon={<IconToolkit />} label="合并 / 拆分" onClick={onTools} active={toolsOpen} ariaLabel="PDF 工具" />
+              <RibbonTool icon={<IconRect />} label="裁边" onClick={onCrop} active={cropOpen} ariaLabel="裁边" />
+              <RibbonTool icon={<IconForm />} label="表单字段" onClick={onForms} active={formsOpen} disabled={!formCount} ariaLabel="表单" />
+            </RibbonGroup>
+            <RibbonGroup label="封面">
+              <RibbonTool icon={<IconCover />} label="封面单页" onClick={onToggleCover} active={mode === "double" && coverSingle} disabled={mode !== "double"} />
+            </RibbonGroup>
+          </>
+        ) : null}
 
-      <span className="sep" />
+        {tab === "表单" ? (
+          <>
+            <RibbonGroup label="表单">
+              <RibbonTool icon={<IconForm />} label="字段面板" onClick={onForms} active={formsOpen} disabled={!formCount} />
+              <div className="rb-stats">
+                <span>表单字段 <b>{formCount}</b></span>
+                <span>{formCount ? "可填写并保存" : "当前 PDF 无表单"}</span>
+              </div>
+            </RibbonGroup>
+            <RibbonGroup label="输出">
+              <RibbonTool icon={<IconPrint />} label="打印" onClick={onPrint} active={printOpen} />
+              <RibbonTool icon={<IconExport />} label="导出" onClick={onExport} disabled={exportBusy} />
+            </RibbonGroup>
+          </>
+        ) : null}
 
-      <div className="group" role="group" aria-label="页面与工具">
-        <button
-          className="iconbtn"
-          onClick={onPages}
-          aria-pressed={pagesOpen}
-          aria-label="页面管理"
-        >
-          <IconPages />
-          <Tip text="页面管理" keyHint="F9" />
-        </button>
-        <button
-          className="iconbtn"
-          onClick={onTools}
-          aria-pressed={toolsOpen}
-          aria-label="PDF 工具"
-        >
-          <IconToolkit />
-          <Tip text="合并 / 拆分 / 裁切" keyHint="F11" />
-        </button>
-        <button
-          className="iconbtn"
-          onClick={onTts}
-          aria-pressed={ttsOpen}
-          aria-label="朗读"
-        >
-          <IconSpeaker />
-          <Tip text="朗读 · 逐段" keyHint="Alt+R" />
-        </button>
-      </div>
-
-      <span className="sep" />
-
-      <div className="group" role="group" aria-label="输出">
-        <button
-          className="iconbtn"
-          onClick={onPrint}
-          aria-pressed={printOpen}
-          aria-label="打印"
-        >
-          <IconPrint />
-          <Tip text="打印" keyHint="Ctrl+P" />
-        </button>
-        <button
-          className="iconbtn"
-          onClick={onExport}
-          disabled={exportBusy}
-          aria-label="导出无注释版"
-        >
-          <IconExport />
-          <Tip text="导出无注释版" keyHint="Ctrl+E" />
-        </button>
-        <button
-          className="iconbtn"
-          onClick={onExportText}
-          disabled={textBusy}
-          aria-label="导出纯文本"
-        >
-          <IconText />
-          <Tip text="导出纯文本" keyHint="Ctrl+Shift+E" />
-        </button>
-      </div>
-
-      <span className="sep" />
-
-      <div className="group" role="group" aria-label="主题与关闭">
-        <ThemeMenu />
-        <button className="iconbtn" onClick={onClose} aria-label="关闭文档">
-          <IconClose />
-          <Tip text="关闭文档" keyHint="Esc" />
-        </button>
+        {tab === "导出" ? (
+          <>
+            <RibbonGroup label="输出">
+              <RibbonTool icon={<IconExport />} label="无注释版 PDF" onClick={onExport} disabled={exportBusy} />
+              <RibbonTool icon={<IconText />} label="纯文本" onClick={onExportText} disabled={textBusy} />
+            </RibbonGroup>
+            <RibbonGroup label="打印">
+              <RibbonTool icon={<IconPrint />} label="打印" onClick={onPrint} active={printOpen} />
+            </RibbonGroup>
+            <RibbonGroup label="文件">
+              <RibbonTool icon={<IconOpen />} label="打开" onClick={onOpen} />
+              <RibbonTool icon={<IconClose />} label="关闭" onClick={onClose} />
+            </RibbonGroup>
+          </>
+        ) : null}
       </div>
     </header>
   );

@@ -1,4 +1,5 @@
 import puppeteer from 'puppeteer-core';
+const CDP_PORT = process.env.VOLUMA_CDP || "9444";
 import path from 'node:path';
 import fs from 'node:fs';
 import { PDFDocument } from 'pdf-lib';
@@ -14,7 +15,7 @@ const cases = [
   { tag: '4up', label: '每张 4 页', expected: 2 },
 ];
 
-const b = await puppeteer.connect({ browserURL: 'http://127.0.0.1:9444', defaultViewport: null });
+const b = await puppeteer.connect({ browserURL: `http://127.0.0.1:${CDP_PORT}`, defaultViewport: null });
 const p = (await b.pages()).find((x) => x.url().includes('tauri'));
 if (!p) throw new Error('Voluma WebView not found on port 9444');
 
@@ -61,6 +62,15 @@ for (const c of cases) {
 
 await p.evaluate(() => document.getElementById('voluma-print')?.remove());
 await b.disconnect();
+
+// 版式方向断言：2-up 必须横版（宽 > 高），其余为纵向（高 > 宽）
+const orient = results.map((r) => {
+  const [w, h] = r.size.split("x").map(Number);
+  const wantLandscape = r.tag === "2up";
+  const gotLandscape = w > h;
+  if (gotLandscape !== wantLandscape) throw new Error(`${r.tag} orientation ${r.size}, want ${wantLandscape ? "landscape" : "portrait"}`);
+  return { tag: r.tag, size: r.size };
+});
 
 const failed = results.filter((r) => r.actual !== r.expected);
 if (failed.length) {

@@ -550,6 +550,22 @@ fn crop_one_page(
     Ok(())
 }
 
+/** 只读：读取某页当前 MediaBox / CropBox 与旋转角（MCP voluma_crop_info 用）。 */
+pub fn crop_info(
+  path: String,
+  page: u32,
+) -> Result<(Option<[f64; 4]>, Option<[f64; 4]>, i32), String> {
+  let doc = load_doc(&path)?;
+  let all = doc.get_pages();
+  let page_id = *all
+    .get(&page)
+    .ok_or_else(|| format!("第 {page} 页不存在"))?;
+  let media = effective_box(&doc, page_id, b"MediaBox");
+  let crop = effective_box(&doc, page_id, b"CropBox");
+  let rotation = normalized_rotation(&doc, page_id);
+  Ok((media, crop, rotation))
+}
+
 fn effective_box(doc: &Document, page_id: ObjectId, key: &[u8]) -> Option<[f64; 4]> {
     let obj = inherited(doc, page_id, key)?;
     let arr = obj.as_array().ok()?;
