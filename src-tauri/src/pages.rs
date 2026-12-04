@@ -550,6 +550,63 @@ fn crop_one_page(
     Ok(())
 }
 
+/** 只读：读取某页继承到的 /Rotate，归一到 0/90/180/270（MCP voluma_page_rotation 用）。 */
+pub fn page_rotation(path: String, page: u32) -> Result<i32, String> {
+  let doc = load_doc(&path)?;
+  let all = doc.get_pages();
+  let id = *all
+    .get(&page)
+    .ok_or_else(|| format!("第 {page} 页不存在"))?;
+  Ok(normalized_rotation(&doc, id))
+}
+
+/// 把会话内的页面旋转增量写回 PDF：只改 /Rotate，MediaBox / CropBox 原样保留。
+/// rotations 为 JSON 对象：页号 -> 追加角度（90 / -90 / 180）。
+#[tauri::command]
+pub fn rotate_pages(
+  path: String,
+  rotations: String,
+  backup: Option<bool>,
+) -> Result<PageResult, String> {
+  let src = PathBuf::from(&path);
+  if !src.is_file() {
+    return Err("原文件不存在，无法保存".into());
+  }
+  let deltas: BTreeMap<u32, i32> =
+    serde_json::from_str(&rotations).map_err(|e| format!("旋转参数不合法：{e}"))?;
+  let mut doc = load_doc(&path)?;
+  let all = doc.get_pages();
+  if all.is_empty() {
+    return Err("这个 PDF 没有页面".into());
+  }
+  for n in deltas.keys() {
+    if !all.contains_key(n) {
+      return Err(format!("第 {n} 页不存在"));
+    }
+  }
+
+  for (n, id) in &all {
+    let delta = deltas.get(n).copied().unwrap_or(0);
+    if delta == 0 {
+      continue;
+    }
+    let native = normalized_rotation(&doc, *id);
+    let next = (((native + delta) % 360) + 360) % 360;
+    let page = doc
+      .get_object_mut(*id)
+      .map_err(|_| "找不到页面对象".to_string())?
+      .as_dict_mut()
+      .map_err(|_| "页面不是字典".to_string())?;
+    page.set("Rotate", Object::Integer(next as i64));
+  }
+
+  let written = save_doc(&mut doc, &src, backup.unwrap_or(true))?;
+  Ok(PageResult {
+    pages: all.len(),
+    bytes: written,
+  })
+}
+
 /** 只读：读取某页当前 MediaBox / CropBox 与旋转角（MCP voluma_crop_info 用）。 */
 pub fn crop_info(
   path: String,
@@ -1088,6 +1145,32 @@ mod tests {
         assert_eq!(pages.len(), 4);
         let rotated = doc.get_object(pages[&3]).unwrap().as_dict().unwrap();
         assert_eq!(rotated.get(b"Rotate").unwrap().as_i64().unwrap(), 90);
+        assert!(dir.join("doc.pdf.bak").exists());
+    }
+
+    #[test]
+    fn rotate_pages_writes_rotate_and_keeps_boxes() {
+        let dir = temp_dir("rotate");
+        let target = dir.join("doc.pdf");
+        std::fs::copy(sample(), &target).unwrap();
+        let t = target.to_string_lossy().to_string();
+
+        rotate_pages(t.clone(), r#"{"1": 90}"#.to_string(), Some(true)).unwrap();
+        let doc = Document::load(&target).unwrap();
+        let pages = doc.get_pages();
+        let p1 = doc.get_object(pages[&1]).unwrap().as_dict().unwrap();
+        assert_eq!(p1.get(b"Rotate").unwrap().as_i64().unwrap(), 90);
+        let media = effective_box(&doc, pages[&1], b"MediaBox").unwrap();
+        assert_eq!(media, [0.0, 0.0, 612.0, 792.0]);
+        assert!(effective_box(&doc, pages[&1], b"CropBox").is_none());
+        assert_eq!(page_rotation(t.clone(), 1).unwrap(), 90);
+
+        // 再次顺时针 90°，累计到 180°，不再破坏 MediaBox
+        rotate_pages(t.clone(), r#"{"1": 90}"#.to_string(), Some(false)).unwrap();
+        assert_eq!(page_rotation(t.clone(), 1).unwrap(), 180);
+        let doc2 = Document::load(&target).unwrap();
+        let media2 = effective_box(&doc2, doc2.get_pages()[&1], b"MediaBox").unwrap();
+        assert_eq!(media2, [0.0, 0.0, 612.0, 792.0]);
         assert!(dir.join("doc.pdf.bak").exists());
     }
 

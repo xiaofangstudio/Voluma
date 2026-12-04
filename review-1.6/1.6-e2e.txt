@@ -1,0 +1,14 @@
+PASS 欢迎页版本 v1.6.0 — v1.6.0
+PASS 开始页签存在文档属性入口
+PASS 显示标题=季度报告 — 季度报告
+PASS 显示作者=小方工作室 — 小方工作室
+PASS 显示主题 — 文档属性验收
+PASS 显示关键词 — Voluma 属性 验收
+PASS 显示页数=3 — 3
+PASS 显示文件大小与路径 — 1 KB / D:\20533\deskbox\fangwork\Papyra\Voluma\review-1.6\info-sample.pdf
+PASS 显示创建时间 — 2026/12/4 14:28:27
+PASS 再点一次收起属性面板
+PASS 三处 exe 版本 1.6.0 — ["1.6.0","1.6.0","1.6.0"]
+PASS 三处 exe 哈希一致 — ["8963CC35BB8D978CC77084FE8AC0A114879A9B21D4E9E20F4DA6AE6252796CFC","8963CC35BB8D978CC77084FE8AC0A114879A9B21D4E9E20F4DA6AE6252796CFC","8963CC35BB8D978CC77084FE8AC0A114879A9B21D4E9E20F4DA6AE6252796CFC"]
+PASS 安装包存在
+PASS 控制台 0 错误

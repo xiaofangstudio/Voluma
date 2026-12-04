@@ -19,6 +19,8 @@ import React from "react";import {
   IconPen,
   IconPin,
   IconPrint,
+  IconRotateCCW,
+  IconRotateCW,
   IconRect,
   IconSearch,
   IconSingle,
@@ -51,12 +53,19 @@ type Props = {
   pagesOpen: boolean;
   toolsOpen: boolean;
   cropOpen: boolean;
+  infoOpen: boolean;
   ttsOpen: boolean;
   formsOpen: boolean;
   printOpen: boolean;
   formCount: number;
   exportBusy: boolean;
   textBusy: boolean;
+  rotScope: "page" | "all";
+  rotCanUndo: boolean;
+  onRotateCW: () => void;
+  onRotateCCW: () => void;
+  onRotateUndo: () => void;
+  onRotateScope: (s: "page" | "all") => void;
   onOpen: () => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
@@ -69,6 +78,7 @@ type Props = {
   onPages: () => void;
   onTools: () => void;
   onCrop: () => void;
+  onInfo: () => void;
   onTts: () => void;
   onForms: () => void;
   onPrint: () => void;
@@ -162,12 +172,19 @@ export default function TopBar({
   pagesOpen,
   toolsOpen,
   cropOpen,
+  infoOpen,
   ttsOpen,
   formsOpen,
   printOpen,
   formCount,
   exportBusy,
   textBusy,
+  rotScope,
+  rotCanUndo,
+  onRotateCW,
+  onRotateCCW,
+  onRotateUndo,
+  onRotateScope,
   onOpen,
   onZoomIn,
   onZoomOut,
@@ -180,6 +197,7 @@ export default function TopBar({
   onPages,
   onTools,
   onCrop,
+  onInfo,
   onTts,
   onForms,
   onPrint,
@@ -235,6 +253,7 @@ export default function TopBar({
           <>
             <RibbonGroup label="文件">
               <RibbonTool icon={<IconOpen />} label="打开" onClick={onOpen} />
+              <RibbonTool icon={<IconText />} label="文档属性" onClick={onInfo} active={infoOpen} />
               <RibbonTool icon={<IconClose />} label="关闭" onClick={onClose} />
             </RibbonGroup>
             <RibbonGroup label="阅读布局">
@@ -322,6 +341,27 @@ export default function TopBar({
               <RibbonTool icon={<IconToolkit />} label="合并 / 拆分" onClick={onTools} active={toolsOpen} ariaLabel="PDF 工具" />
               <RibbonTool icon={<IconRect />} label="裁边" onClick={onCrop} active={cropOpen} ariaLabel="裁边" />
               <RibbonTool icon={<IconForm />} label="表单字段" onClick={onForms} active={formsOpen} disabled={!formCount} ariaLabel="表单" />
+            </RibbonGroup>
+            <RibbonGroup label="旋转">
+              <RibbonTool icon={<IconRotateCW />} label="顺时针 90°" onClick={onRotateCW} ariaLabel="顺时针旋转 90 度" />
+              <RibbonTool icon={<IconRotateCCW />} label="逆时针 90°" onClick={onRotateCCW} ariaLabel="逆时针旋转 90 度" />
+              <div className="rb-seg" role="group" aria-label="旋转作用范围">
+                <button
+                  className={rotScope === "page" ? "on" : ""}
+                  onClick={() => onRotateScope("page")}
+                  aria-pressed={rotScope === "page"}
+                >
+                  当前页
+                </button>
+                <button
+                  className={rotScope === "all" ? "on" : ""}
+                  onClick={() => onRotateScope("all")}
+                  aria-pressed={rotScope === "all"}
+                >
+                  全部页
+                </button>
+              </div>
+              <RibbonTool icon={<IconRotateCCW />} label="撤销旋转" onClick={onRotateUndo} disabled={!rotCanUndo} ariaLabel="撤销旋转" />
             </RibbonGroup>
             <RibbonGroup label="封面">
               <RibbonTool icon={<IconCover />} label="封面单页" onClick={onToggleCover} active={mode === "double" && coverSingle} disabled={mode !== "double"} />

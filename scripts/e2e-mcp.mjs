@@ -92,10 +92,12 @@ for (const need of [
   'voluma_list_bookmarks',
   'voluma_add_bookmark',
   'voluma_export_bookmarks',
+  'voluma_search_text',
+  'voluma_page_rotation',
 ]) {
   if (!names.includes(need)) throw new Error(`missing tool ${need}`);
 }
-if (names.length !== 12) throw new Error(`expected 12 tools, got ${names.length}`);
+if (names.length !== 14) throw new Error(`expected 14 tools, got ${names.length}`);
 
 const info = textOf(await call('tools/call', { name: 'voluma_pdf_info', arguments: { path: sample } }));
 if (info.pages !== 5) throw new Error('sample should have 5 pages');
@@ -253,6 +255,29 @@ const bmBad = await call('tools/call', {
 });
 if (!bmBad.isError) throw new Error('page 0 should be isError');
 console.log('bookmark invalid page rejected ok');
+
+/* ---------- 1.5 只读全文检索 / 页面旋转 ---------- */
+const searchDoc = await PDFDocument.create();
+const sp = searchDoc.addPage([612, 792]);
+sp.drawText('Voluma search keyword apple banana cherry', { x: 72, y: 700, size: 14 });
+const searchPdf = path.join(tmp, 'mcp-search.pdf');
+fs.writeFileSync(searchPdf, await searchDoc.save());
+
+const searchRes = textOf(await call('tools/call', {
+  name: 'voluma_search_text',
+  arguments: { path: searchPdf, query: 'apple' },
+}));
+if (searchRes.count < 1) throw new Error('search_text should hit apple');
+if (searchRes.hits[0].page !== 1) throw new Error('search hit should be page 1');
+if (!/apple/i.test(searchRes.hits[0].snippet)) throw new Error('snippet missing match');
+console.log('search_text', searchRes.count, 'hits, page', searchRes.hits[0].page);
+
+const rotRes = textOf(await call('tools/call', {
+  name: 'voluma_page_rotation',
+  arguments: { path: path.join(tmp, 'mcp-plan.pdf'), page: 1 },
+}));
+if (rotRes.rotation !== 90) throw new Error(`page_rotation expected 90, got ${rotRes.rotation}`);
+console.log('page_rotation page1 =', rotRes.rotation);
 
 const err = await call('tools/call', { name: 'voluma_pdf_info', arguments: { path: 'D:\\no-such-file.pdf' } });
 if (!err.isError) throw new Error('missing file should be isError');

@@ -468,3 +468,49 @@ Release 数据：`npx tauri build --no-bundle` 1m50s，`Voluma.exe` 5,124,608 �
 - 静默安装烟测退出码 0，安装版 `ProductVersion / FileVersion = 1.4.0`；套件根目录副本已覆盖，旧 1.3.0 安装包 / 便携包已清。
 
 *2026-11-29 ｜ 1.4.0 裁边完成：单页/全部页四边 pt、即时预览、可撤销、CropBox 导出回读；打印对话框改替身验证，31 脚本全过*
+
+## 十九 1.5.0 缩略图栏 / 全文搜索 / 页面旋转
+
+### 缩略图栏
+
+- **懒加载**：每张卡片由 `IntersectionObserver` 触发 PDF.js 缩略图渲染；大文档不一次性挂载全部画布。
+- **虚拟/分页渲染**：≥200 页按可视窗口（上下各留缓冲）只挂载窗口内卡片，上下用等高 spacer 占位，滚动时按需换窗；窗口外卡片不进 DOM。
+- **高亮同步**：当前页绛红描边；点击卡片 `goTo` 跳页；连续模式 `onVisiblePage` 回传视口中央页，高亮随滚动实时更新，不只在点击时刷新。
+- **折叠**：侧栏头折叠按钮切窄轨（52px，900 宽 46px），保留当前页号与展开入口；900px 下侧栏收窄到 216px，阅读区 `min-width:0`，不产生横向滚动条。
+
+### 全文搜索
+
+- **跨页检索**：复用 `pdf.ts` 的 `searchDocument` 逐页跑 PDF.js 文本层，异步带进度（正在搜索 x / 总 y 页），不阻塞 UI。
+- **结果列表**：每条显示页码 + 片段；片段内命中关键词用 `<mark>` 高亮；计数「第 n / 共 m 处」。
+- **跳转与遍历**：点击命中 `goTo` + 滚动到文本层命中处；上一处 / 下一处循环遍历（首尾相接），当前命中页画布文本层加重高亮。
+- **空状态**：有查询词、检索完成且 0 命中时显示「没有找到…」提示块。
+
+### 页面旋转
+
+- **步进与作用域**：顶栏「页面」页签旋转组，顺时针 / 逆时针 90°；作用域当前页 / 全部页，分段按钮切换。
+- **即时反映**：渲染 `viewport` 叠加会话增量旋转；90° / 270° 排版宽高互换（`rotatedSize`），连续模式槽位尺寸同步交换。
+- **撤销**：首动作前存整份快照，撤销旋转整体回退；撤销后撤销按钮禁用。
+- **写回 /Rotate**：Rust `rotate_pages` 命令只改每页显式 `/Rotate`（原生角 + 增量归一到 0/90/180/270），**不触碰 MediaBox / CropBox**；原子写回，首次留 `.bak`。
+- **回读断言**：`e2e-1.5.mjs` 用 pdf-lib 解析导出件，逐页 `getRotation().angle === 90`，MediaBox 保持 612×792；重开文档页面仍为横向。
+
+### MCP
+
+- 新增 `voluma_search_text`：入参 `path`、`query`、可选 `maxHits`（默认 50），返回 `count` 与 `hits[{page,index,snippet}]`；直接解析内容流字面量 / 十六进制串做大小写不敏感匹配，不依赖 GUI 会话。
+- 新增 `voluma_page_rotation`：入参 `path`、`page`，返回归一后的 `rotation` 角。
+- 旋转写能力依赖 GUI 会话（即时预览 / 撤销 / 作用域），不在 MCP 暴露；批量改角走 `voluma_apply_page_plan` 的 `rotations`。工具总数 12 → 14。
+
+### 本轮构建与测试数据
+
+- `npm run build`：61 模块，主包 JS 605.10 kB（gzip 188.30 kB），CSS 59.42 kB（gzip 11.54 kB），pdf.worker 1375.84 kB。
+- `cargo test --lib`：31 passed / 0 failed（含 `rotate_pages_writes_rotate_and_keeps_boxes`：90° 写入、MediaBox 612×792 不变、CropBox 不破坏、二次累计 180°、`.bak` 留底）。
+- `scripts/e2e-1.5.mjs`：22 PASS / 0 FAIL；31 个既有脚本全部 PASS，`e2e-1.3` 22/0、`e2e-1.4` 15/0、`e2e-mcp` 0 FAIL（14 工具）。
+
+### 本轮发布件（1.5.0）
+
+- `Voluma.exe` 5,207,040 字节，SHA256 `d2f0717bf95c356db69037965aaf8a5f237c29be9362bef1ae27450f7af9a4ce`。
+- `Voluma_1.5.0_x64-setup.exe` 2,121,080 字节，SHA256 `71448ba3a2691910194cdb50d5170af3252fe7cd6295e45534188dd58a6418fe`。
+- `Voluma-1.5.0-portable-win64.zip` 2,507,950 字节，SHA256 `6c410865f53638d46699c0f4d5ede6dbf5c948e72e1508efb44b8c5c86bb5748`。
+- 便携包内含 `Voluma.exe` + `LICENSE` + `release-1.5.0.sha256`（仅 exe 哈希一行，76 B）+ `release-notes-voluma-1.5.0.md`；包内 exe 哈希与发布件 exe 一致（已解包校验）。
+- 静默安装烟测退出码 0，安装版 `ProductVersion / FileVersion = 1.5.0`；NSIS 打包会 patch exe 写 bundle 信息，安装版 exe 哈希与便携 / 发布 exe 不同，属已知现象。套件根目录副本已覆盖，旧 1.4.0 安装包 / 便携包已清。
+
+*2026-12-04 ｜ 1.5.0 缩略图懒加载/虚拟渲染/滚动同步/折叠，全文搜索片段高亮/上下遍历/空状态，页面旋转顺逆 90°/撤销//Rotate 回读保框；14 个 MCP 工具，全量回归 0 FAIL*

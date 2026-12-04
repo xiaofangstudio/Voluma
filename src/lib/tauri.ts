@@ -104,6 +104,15 @@ export async function cropPdf(path: string, request: CropRequest): Promise<PageR
   return invoke<PageResult>("crop_pages", { path, request: JSON.stringify(request) });
 }
 
+/** 把会话内的页面旋转增量写回原 PDF（只改 /Rotate，保留 MediaBox/CropBox）。 */
+export async function rotatePages(
+  path: string,
+  rotations: Record<number, number>,
+  backup = true
+): Promise<PageResult> {
+  return invoke<PageResult>("rotate_pages", { path, rotations: JSON.stringify(rotations), backup });
+}
+
 export type FormValue = {
   name: string;
   kind: "text" | "checkbox" | "radio" | "choice";

@@ -53,6 +53,7 @@ pub fn run() {
             pages::merge_documents,
             pages::split_document,
             pages::crop_pages,
+            pages::rotate_pages,
             pages::document_page_count,
             form::save_form_values,
             form::flatten_form,

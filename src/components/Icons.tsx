@@ -230,6 +230,20 @@ export const IconRotate = (p: Props) => (
   </Svg>
 );
 
+export const IconRotateCW = (p: Props) => (
+  <Svg {...p}>
+    <path {...stroke} d="M15.6 10.6A6 6 0 1 1 13 4.6" />
+    <path {...stroke} d="M15.8 15.4V10.6h-4.8" />
+  </Svg>
+);
+
+export const IconRotateCCW = (p: Props) => (
+  <Svg {...p}>
+    <path {...stroke} d="M4.4 9.4A6 6 0 1 0 7 3.4" />
+    <path {...stroke} d="M4.2 4.6v4.8h4.8" />
+  </Svg>
+);
+
 export const IconExtract = (p: Props) => (
   <Svg {...p}>
     <path {...stroke} d="M4.2 3.4h8.4v13.2H4.2z" />

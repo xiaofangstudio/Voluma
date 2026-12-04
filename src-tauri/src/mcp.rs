@@ -3,7 +3,7 @@
 //! 同一个 `Voluma.exe` 加 `--mcp` 参数即进入本模块，不创建窗口、不读写 GUI 状态；
 //! 只通过 stdin / stdout 交换 JSON-RPC。工具全部在本机执行，文件不离开这台电脑。
 
-use lopdf::{Document, Object};
+use lopdf::{Document, Object, ObjectId};
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -130,6 +130,8 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
         "voluma_list_bookmarks" => tool_list_bookmarks(args),
         "voluma_add_bookmark" => tool_add_bookmark(args),
         "voluma_export_bookmarks" => tool_export_bookmarks(args),
+        "voluma_search_text" => tool_search_text(args),
+        "voluma_page_rotation" => tool_page_rotation(args),
         other => Err(format!("不认识的工具：{other}")),
     }
 }
@@ -330,6 +332,31 @@ fn tool_definitions() -> Value {
                     "format": { "type": "string", "enum": ["json", "csv"], "description": "默认 json" }
                 },
                 "required": ["path"]
+            }
+        },
+        {
+            "name": "voluma_search_text",
+            "description": "只读：在本机 PDF 全文检索关键词，返回命中页码与上下文片段（不依赖 GUI 会话）。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "PDF 绝对路径" },
+                    "query": { "type": "string", "description": "检索关键词" },
+                    "maxHits": { "type": "integer", "minimum": 1, "description": "最多返回命中数，默认 50" }
+                },
+                "required": ["path", "query"]
+            }
+        },
+        {
+            "name": "voluma_page_rotation",
+            "description": "只读：读取某页当前 /Rotate 角度（0/90/180/270）。旋转写能力依赖 GUI 会话，不通过本工具暴露。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "PDF 绝对路径" },
+                    "page": { "type": "integer", "minimum": 1, "description": "1-based 页码" }
+                },
+                "required": ["path", "page"]
             }
         }
     ])
@@ -591,6 +618,53 @@ fn tool_export_bookmarks(args: &Value) -> Result<Value, String> {
     Ok(json!({ "dest": dest, "format": format, "count": count, "bytes": bytes }))
 }
 
+fn tool_search_text(args: &Value) -> Result<Value, String> {
+    let path = req_str(args, "path")?;
+    let query = req_str(args, "query")?;
+    let max_hits = args
+        .get("maxHits")
+        .and_then(Value::as_u64)
+        .unwrap_or(50)
+        .max(1) as usize;
+    let doc = Document::load_mem(&std::fs::read(&path).map_err(|e| format!("读取失败：{e}"))?)
+        .map_err(|e| format!("解析 PDF 失败：{e}"))?;
+    let pages = doc.get_pages();
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return Err("关键词不能为空".into());
+    }
+    let mut hits: Vec<Value> = Vec::new();
+    for (no, id) in pages.iter() {
+        let text = page_plain_text(&doc, *id);
+        let lower = text.to_lowercase();
+        let mut from = 0usize;
+        while hits.len() < max_hits {
+            let rel = match lower[from..].find(&q) {
+                Some(at) => at,
+                None => break,
+            };
+            let at = from + rel;
+            let start = at.saturating_sub(26);
+            let end = (at + q.len() + 40).min(text.len());
+            let prefix = if start > 0 { "…" } else { "" };
+            let snippet = format!("{prefix}{}", text[start..end].trim());
+            hits.push(json!({ "page": no, "index": at, "snippet": snippet }));
+            from = at + q.len();
+        }
+    }
+    Ok(json!({ "path": path, "query": query, "count": hits.len(), "hits": hits }))
+}
+
+fn tool_page_rotation(args: &Value) -> Result<Value, String> {
+    let path = req_str(args, "path")?;
+    let page = args
+        .get("page")
+        .and_then(Value::as_u64)
+        .ok_or("缺少页码 page")? as u32;
+    let rotation = crate::pages::page_rotation(path.clone(), page)?;
+    Ok(json!({ "path": path, "page": page, "rotation": rotation }))
+}
+
 /* ------------------------------------------------------------------ */
 /* 小工具                                                               */
 /* ------------------------------------------------------------------ */
@@ -716,6 +790,130 @@ fn round1(v: f64) -> f64 {
     (v * 10.0).round() / 10.0
 }
 
+fn page_plain_text(doc: &Document, page_id: ObjectId) -> String {
+    let Some(page) = doc.get_object(page_id).ok().and_then(|o| o.as_dict().ok()) else {
+        return String::new();
+    };
+    let mut contents: Vec<ObjectId> = Vec::new();
+    match page.get(b"Contents") {
+        Ok(Object::Reference(id)) => contents.push(*id),
+        Ok(Object::Array(arr)) => {
+            for o in arr {
+                if let Object::Reference(id) = o {
+                    contents.push(*id);
+                }
+            }
+        }
+        _ => {}
+    }
+    let mut out = String::new();
+    for cid in contents {
+        let Some(stream) = doc.get_object(cid).ok().and_then(|o| o.as_stream().ok()) else {
+            continue;
+        };
+        let raw = stream
+            .decompressed_content()
+            .unwrap_or_else(|_| stream.content.clone());
+        if let Ok(s) = String::from_utf8(raw) {
+            out.push_str(&s);
+            out.push(' ');
+        }
+    }
+    extract_pdf_strings(&out)
+}
+
+fn extract_pdf_strings(src: &str) -> String {
+    let bytes = src.as_bytes();
+    let mut res = String::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'(' => {
+                let mut depth = 1usize;
+                let mut j = i + 1;
+                let mut buf: Vec<u8> = Vec::new();
+                while j < bytes.len() && depth > 0 {
+                    match bytes[j] {
+                        b'\\' if j + 1 < bytes.len() => {
+                            let esc = bytes[j + 1];
+                            match esc {
+                                b'n' => buf.push(b'\n'),
+                                b'r' => buf.push(b'\r'),
+                                b't' => buf.push(b'\t'),
+                                b'(' => buf.push(b'('),
+                                b')' => buf.push(b')'),
+                                b'\\' => buf.push(b'\\'),
+                                d @ b'0'..=b'7' => {
+                                    let mut oct = (d - b'0') as u16;
+                                    let mut k = j + 2;
+                                    let mut digits = 1;
+                                    while k < bytes.len()
+                                        && digits < 3
+                                        && (bytes[k] as char).is_digit(8)
+                                    {
+                                        oct = oct * 8 + (bytes[k] - b'0') as u16;
+                                        k += 1;
+                                        digits += 1;
+                                    }
+                                    buf.push((oct & 0xFF) as u8);
+                                    j = k - 1;
+                                }
+                                _ => buf.push(esc),
+                            }
+                            j += 2;
+                        }
+                        b'(' => {
+                            depth += 1;
+                            buf.push(b'(');
+                            j += 1;
+                        }
+                        b')' => {
+                            depth -= 1;
+                            if depth > 0 {
+                                buf.push(b')');
+                            }
+                            j += 1;
+                        }
+                        _ => {
+                            buf.push(bytes[j]);
+                            j += 1;
+                        }
+                    }
+                }
+                res.push_str(&decode_string_bytes(&buf));
+                res.push(' ');
+                i = j;
+            }
+            b'<' => {
+                let end = src[i + 1..].find('>').unwrap_or(src.len() - i - 1) + i + 1;
+                let hex: String = src[i + 1..end]
+                    .chars()
+                    .filter(|c| c.is_ascii_hexdigit())
+                    .collect();
+                let hex_bytes: Vec<u8> = (0..hex.len() / 2)
+                    .filter_map(|k| u8::from_str_radix(&hex[2 * k..2 * k + 2], 16).ok())
+                    .collect();
+                res.push_str(&decode_string_bytes(&hex_bytes));
+                res.push(' ');
+                i = end + 1;
+            }
+            _ => i += 1,
+        }
+    }
+    res
+}
+
+fn decode_string_bytes(b: &[u8]) -> String {
+    if b.len() >= 2 && b[0] == 0xFE && b[1] == 0xFF {
+        let units: Vec<u16> = b[2..]
+            .chunks_exact(2)
+            .map(|c| u16::from_be_bytes([c[0], c[1]]))
+            .collect();
+        return String::from_utf16_lossy(&units);
+    }
+    String::from_utf8_lossy(b).into_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -736,10 +934,10 @@ mod tests {
     }
 
     #[test]
-    fn exposes_twelve_tools() {
+    fn exposes_fourteen_tools() {
         let defs = tool_definitions();
         let list = defs.as_array().unwrap();
-        assert_eq!(list.len(), 12);
+        assert_eq!(list.len(), 14);
         let names: Vec<&str> = list
             .iter()
             .filter_map(|t| t.get("name").and_then(Value::as_str))
@@ -757,6 +955,8 @@ mod tests {
             "voluma_list_bookmarks",
             "voluma_add_bookmark",
             "voluma_export_bookmarks",
+            "voluma_search_text",
+            "voluma_page_rotation",
         ] {
             assert!(names.contains(&name), "缺少工具 {name}");
         }

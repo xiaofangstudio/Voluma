@@ -13,6 +13,7 @@ import {
 import {
   paintHighlights,
   renderPageInto,
+  rotatedSize,
   type BaseSize,
   type PDFDocumentProxy,
 } from "../lib/pdf";
@@ -34,6 +35,7 @@ type Props = {
   currentHitPage: number | null;
   annots: Annot[];
   selectedAnnot: string | null;
+  rotations: Record<number, number>;
   onVisiblePage: (n: number) => void;
 };
 
@@ -55,6 +57,7 @@ const Continuous = forwardRef<ContinuousHandle, Props>(function Continuous(
     currentHitPage,
     annots,
     selectedAnnot,
+    rotations,
     onVisiblePage,
   },
   ref
@@ -85,7 +88,8 @@ const Continuous = forwardRef<ContinuousHandle, Props>(function Continuous(
     let y = PAD;
     let maxW = 0;
     for (let n = 1; n <= numPages; n++) {
-      const s = sizes.get(n) ?? fallback;
+      const s0 = sizes.get(n) ?? fallback;
+      const s = rotatedSize(s0, rotations[n] ?? 0);
       const w = Math.max(1, Math.floor(s.w * scale));
       const h = Math.max(1, Math.floor(s.h * scale));
       maxW = Math.max(maxW, w);
@@ -94,7 +98,7 @@ const Continuous = forwardRef<ContinuousHandle, Props>(function Continuous(
     }
     for (const it of items) it.left = Math.floor((maxW - it.w) / 2);
     return { items, total: y - GAP + PAD, maxW };
-  }, [numPages, scale, sizes]);
+  }, [numPages, scale, sizes, rotations]);
 
   const offsetOf = useCallback(
     (n: number) => layout.items[Math.min(Math.max(0, n - 1), layout.items.length - 1)],
@@ -146,6 +150,7 @@ const Continuous = forwardRef<ContinuousHandle, Props>(function Continuous(
         text: true,
         query: queryRef.current,
         current: hitRef.current === n,
+        rotation: rotations[n] ?? 0,
       })
         .then(async ({ viewport }) => {
           await renderWidgetLayer(doc, n, el, viewport);
@@ -155,7 +160,7 @@ const Continuous = forwardRef<ContinuousHandle, Props>(function Continuous(
           rendered.current.delete(n);
         });
     },
-    [doc, scale]
+    [doc, scale, rotations]
   );
 
   const updateVisible = useCallback(() => {

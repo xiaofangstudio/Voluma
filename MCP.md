@@ -38,12 +38,16 @@ Claude Desktop / Cursor / 其他支持 stdio MCP 的客户端：
 | `voluma_list_bookmarks` | 列出某 PDF 的按页阅读书签（页码 / 名称 / 备注 / 创建时间 / 滚动偏移） | 只读 |
 | `voluma_add_bookmark` | 向某 PDF 书签集合追加一条书签，按记录 id 幂等，不触碰 GUI 会话状态 | 写本地书签库 |
 | `voluma_export_bookmarks` | 把书签集合导出为 `.json` 或 `.csv` 数据交换文件 | 写新文件 |
+| `voluma_search_text` | 只读：全文检索关键词，返回命中页码与上下文片段（不依赖 GUI 会话） | 只读 |
+| `voluma_page_rotation` | 只读：读取某页当前 `/Rotate` 角度（0/90/180/270） | 只读 |
 
 所有路径都用本机绝对路径。`voluma_apply_page_plan` 默认 `backup=false`，要留底传 `backup=true`；合并 / 拆分 / 裁切只生成新文件，不碰原件。
 
 裁剪的 `margins` 是视觉方向的上 / 右 / 下 / 左，单位毫米，即使页面有 90° / 180° / 270° 旋转也按用户看到的方向算。拆分默认输出到原文件目录，重名自动加序号，不覆盖已有文件。
 
 `voluma_crop_info` 是只读查询，返回 `mediaBox` / `cropBox`（PDF 坐标 `[x0, y0, x1, y1]`，单位 pt）与 `rotation`；`cropped=true` 表示页面带显式 CropBox。裁边的写能力不在 MCP 暴露：按会话的实时预览、撤销与导出请在 GUI 工作台内完成；需要脚本化写新文件时使用 `voluma_crop_pages`。
+
+`voluma_search_text` 直接解析内容流里的文本片段做大小写不敏感匹配，返回 `{ page, index, snippet }` 列表与 `count`；`maxHits` 默认 50。文本解码以内容流字面量 / 十六进制串为准，复杂 CID 字体下片段可能不完整。`voluma_page_rotation` 返回归一后的旋转角。页面旋转的写能力（会话内即时预览、撤销、按当前页 / 全部页生效）依赖 GUI 会话，不在 MCP 暴露；需要脚本化批量改角时使用 `voluma_apply_page_plan` 的 `rotations` 字段。
 
 ## 示例
 
@@ -99,16 +103,24 @@ Claude Desktop / Cursor / 其他支持 stdio MCP 的客户端：
 {"name":"voluma_export_bookmarks","arguments":{"path":"D:\\书\\样本.pdf","dest":"D:\\书\\样本-bookmarks.json","format":"json"}}
 ```
 
+```json
+{"name":"voluma_search_text","arguments":{"path":"D:\\书\\样本.pdf","query":"第三章","maxHits":20}}
+```
+
+```json
+{"name":"voluma_page_rotation","arguments":{"path":"D:\\书\\扫描件.pdf","page":1}}
+```
+
 ## 协议
 
 - JSON-RPC 2.0，一行一个 JSON 对象，UTF-8。
 - 支持 `initialize`、`notifications/initialized`、`ping`、`tools/list`、`tools/call`。
-- 服务信息：`name=voluma`、`version=1.4.0`。
+- 服务信息：`name=voluma`、`version=1.5.0`。
 - 日志只走 stderr，stdout 全部留给协议。
 
 ## 边界
 
-- 不提供文字提取、OCR、渲染截图：这些要么依赖字体映射，要么需要完整的 PDF.js 版面，当前工具集不做半成品。
+- 不提供完整文字提取、OCR、渲染截图：`voluma_search_text` 只做关键词命中与片段截取，不做全文转写；字体映射与完整版面需要 PDF.js，当前工具集不做半成品。
 - 不提供 GUI 打印：系统打印必须由用户在桌面里确认。
 - 不做路径白名单：MCP 客户端就是本机调用方，按传入的绝对路径读写；不接受 URL、云盘路径。
 - 写操作不弹窗、不询问，调用前请先确认目标文件；合并 / 拆分 / 裁切不会覆盖原文件，但会写入调用方指定的新路径。

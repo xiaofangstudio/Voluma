@@ -33,6 +33,7 @@ type Props = {
   annotsLoading: boolean;
   selectedAnnot: string | null;
   onPickHit: (i: number) => void;
+  onPrev: () => void;
   onJump: (page: number) => void;
   onPickAnnot: (a: Annot) => void;
   onDeleteAnnot: (id: string) => void;
@@ -87,15 +88,30 @@ function OutlineRows({
   );
 }
 
+const THUMB_ITEM_H = 216;
+const THUMB_WINDOW = 10;
+
 function Thumbs({ doc, numPages, current, onJump }: { doc: PDFDocumentProxy; numPages: number; current: number; onJump: (p: number) => void }) {
   const listRef = useRef<HTMLDivElement>(null);
+  const [range, setRange] = useState({ first: 1, last: Math.min(numPages, THUMB_WINDOW + 8) });
+
+  useEffect(() => {
+    const root = listRef.current;
+    if (!root) return;
+    const onScroll = () => {
+      const first = Math.max(1, Math.floor(root.scrollTop / THUMB_ITEM_H) - 4);
+      const last = Math.min(numPages, first + THUMB_WINDOW + 8);
+      setRange((prev) => (prev.first === first && prev.last === last ? prev : { first, last }));
+    };
+    onScroll();
+    root.addEventListener("scroll", onScroll, { passive: true });
+    return () => root.removeEventListener("scroll", onScroll);
+  }, [numPages]);
 
   useEffect(() => {
     const root = listRef.current;
     if (!root) return;
     const canvases = Array.from(root.querySelectorAll<HTMLCanvasElement>("canvas[data-page]"));
-    let cancelled = false;
-
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
@@ -111,14 +127,9 @@ function Thumbs({ doc, numPages, current, onJump }: { doc: PDFDocumentProxy; num
       },
       { root, rootMargin: "120px 0px" }
     );
-
     canvases.forEach((c) => observer.observe(c));
-    return () => {
-      cancelled = true;
-      observer.disconnect();
-      void cancelled;
-    };
-  }, [doc, numPages]);
+    return () => observer.disconnect();
+  }, [doc, range]);
 
   useEffect(() => {
     const root = listRef.current;
@@ -126,9 +137,15 @@ function Thumbs({ doc, numPages, current, onJump }: { doc: PDFDocumentProxy; num
     cur?.scrollIntoView({ block: "nearest" });
   }, [current]);
 
+  const cards: number[] = [];
+  for (let n = range.first; n <= range.last; n++) cards.push(n);
+  const topPad = (range.first - 1) * THUMB_ITEM_H;
+  const bottomPad = Math.max(0, numPages - range.last) * THUMB_ITEM_H;
+
   return (
     <div className="thumb-list" ref={listRef}>
-      {Array.from({ length: numPages }, (_, i) => i + 1).map((n) => (
+      <div className="thumb-spacer" style={{ height: topPad }} />
+      {cards.map((n) => (
         <button
           key={n}
           data-page={n}
@@ -139,8 +156,30 @@ function Thumbs({ doc, numPages, current, onJump }: { doc: PDFDocumentProxy; num
           <span className="thumb-no">{n}</span>
         </button>
       ))}
+      <div className="thumb-spacer" style={{ height: bottomPad }} />
     </div>
   );
+}
+
+/** 片段里把命中关键词包成 <mark> */
+function SnippetText({ text, query }: { text: string; query: string }) {
+  const q = query.trim().toLowerCase();
+  if (!q) return <>{text}</>;
+  const lower = text.toLowerCase();
+  const parts: React.ReactNode[] = [];
+  let i = 0;
+  let k = 0;
+  while (i < text.length) {
+    const at = lower.indexOf(q, i);
+    if (at < 0) {
+      parts.push(text.slice(i));
+      break;
+    }
+    if (at > i) parts.push(text.slice(i, at));
+    parts.push(<mark key={k++}>{text.slice(at, at + q.length)}</mark>);
+    i = at + q.length;
+  }
+  return <>{parts}</>;
 }
 
 const orderedBookmarks = (list: Bookmark[]): Bookmark[] =>
@@ -165,6 +204,7 @@ export default function Sidebar({
   annotsLoading,
   selectedAnnot,
   onPickHit,
+  onPrev,
   onJump,
   onPickAnnot,
   onDeleteAnnot,
@@ -185,6 +225,7 @@ export default function Sidebar({
   importErrors = [],
 }: Props) {
   const [sort, setSort] = useState<"page" | "time">("page");
+  const [collapsed, setCollapsed] = useState(false);
   const ordered = useMemo(() => {
     const list = annots.slice();
     if (sort === "page") {
@@ -207,13 +248,36 @@ export default function Sidebar({
             : "注释";
 
   return (
-    <aside className="sidepanel" aria-label={title}>
+    <aside className={`sidepanel${collapsed ? " collapsed" : ""}`} aria-label={title}>
       <div className="panel-head">
         <span>{title}</span>
-        <button className="iconbtn" onClick={onClose} aria-label="关闭侧栏">
-          <IconClose />
-        </button>
+        <div className="panel-head-actions">
+          {kind === "thumbs" && (
+            <button
+              className="iconbtn"
+              onClick={() => setCollapsed((c) => !c)}
+              aria-label={collapsed ? "展开缩略图栏" : "折叠缩略图栏"}
+              title={collapsed ? "展开缩略图栏" : "折叠缩略图栏"}
+            >
+              {collapsed ? "›" : "‹"}
+            </button>
+          )}
+          <button className="iconbtn" onClick={onClose} aria-label="关闭侧栏">
+            <IconClose />
+          </button>
+        </div>
       </div>
+
+      {kind === "thumbs" && collapsed && (
+        <div className="thumb-rail">
+          <button className="thumb-rail-page" onClick={() => onJump(currentPage)}>
+            {currentPage}
+          </button>
+          <button className="link-btn" onClick={() => setCollapsed(false)}>
+            展开缩略图
+          </button>
+        </div>
+      )}
 
       {kind === "outline" && (
         <div className="panel-body outline-body">
@@ -258,26 +322,47 @@ export default function Sidebar({
             />
           </div>
           <div className="search-meta">
-            {searching ? `正在搜索 ${searched}/${numPages} 页…` : hits.length ? `${hits.length} 条结果` : query ? "没有找到" : "输入关键词开始搜索"}
+            {searching
+              ? `正在搜索 ${searched}/${numPages} 页…`
+              : hits.length
+                ? `${hits.length} 条结果`
+                : query
+                  ? "没有找到"
+                  : "输入关键词开始搜索"}
           </div>
           <div className="search-list">
             {hits.map((h, i) => (
               <button
                 key={`${h.page}-${h.index}`}
+                data-index={i}
                 className={`search-row${i === hitIndex ? " current" : ""}`}
                 onClick={() => onPickHit(i)}
               >
                 <span className="search-page">第 {h.page} 页</span>
-                <span className="search-snippet">{h.snippet}</span>
+                <span className="search-snippet">
+                  <SnippetText text={h.snippet} query={query} />
+                </span>
               </button>
             ))}
           </div>
+          {query.trim() && !searching && hits.length === 0 && (
+            <div className="search-empty">
+              没有找到「{query.trim()}」相关内容，换个关键词试试。
+            </div>
+          )}
           {hits.length > 0 && (
             <div className="search-foot">
-              <span>
-                {hitIndex + 1} / {hits.length}
+              <div className="search-nav">
+                <button className="link-btn" onClick={onPrev} aria-label="上一处">
+                  上一处
+                </button>
+                <button className="link-btn" onClick={onEnter} aria-label="下一处">
+                  下一处
+                </button>
+              </div>
+              <span className="search-count">
+                第 {hitIndex + 1} / 共 {hits.length} 处
               </span>
-              <span className="kbd-hint">Enter 下一个</span>
             </div>
           )}
         </div>

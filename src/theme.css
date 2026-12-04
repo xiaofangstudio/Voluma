@@ -3068,6 +3068,118 @@ input {
 :root[data-theme="dark"] .welcome-rail {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.008));
 }
+
+/* ---------- 1.5 缩略图栏 / 搜索 / 旋转 ---------- */
+.panel-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sidepanel.collapsed {
+  width: 52px;
+  border-right: 1px solid var(--border);
+}
+
+.thumb-rail {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0;
+  overflow: hidden;
+}
+
+.thumb-rail-page {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--r-8);
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+}
+
+.thumb-spacer {
+  flex: none;
+}
+
+.search-empty {
+  flex: none;
+  padding: 22px 14px;
+  color: var(--text-2);
+  font-size: var(--fs-13);
+  line-height: 1.7;
+  text-align: center;
+}
+
+.search-foot {
+  align-items: center;
+}
+
+.search-nav {
+  display: flex;
+  gap: 10px;
+}
+
+.search-nav .link-btn {
+  display: inline;
+  margin: 0;
+  font-size: var(--fs-12);
+}
+
+.search-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.search-snippet mark {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
+.rb-seg {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: var(--r-6);
+  overflow: hidden;
+}
+
+.rb-seg button {
+  padding: 5px 10px;
+  font-size: var(--fs-12);
+  color: var(--text-2);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.rb-seg button + button {
+  border-left: 1px solid var(--border);
+}
+
+.rb-seg button.on {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+@media (max-width: 900px) {
+  .sidepanel {
+    width: 216px;
+  }
+  .sidepanel.collapsed {
+    width: 46px;
+  }
+  .thumb canvas {
+    width: 132px;
+  }
+  .content {
+    min-width: 0;
+  }
+}
 :root[data-theme="dark"] .recent-row:hover { background: rgba(255, 255, 255, 0.06); }
 :root[data-theme="dark"] .pdf-card .cover {
   background: linear-gradient(160deg, #2f1a1f, #221316);
@@ -3356,3 +3468,60 @@ input {
 .bm-edit textarea { resize: vertical; }
 
 :root[data-theme="dark"] .bm-row:hover { background: rgba(247, 234, 237, 0.05); }
+
+/* 文档属性浮层（1.6） */
+.info-panel {
+  position: fixed;
+  top: 170px;
+  right: 18px;
+  width: 340px;
+  max-height: calc(100vh - 196px);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-float);
+  z-index: 70;
+  overflow: hidden;
+}
+.info-panel header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.info-panel header strong { display: block; font-size: var(--fs-14, 14px); }
+.info-panel header span { display: block; margin-top: 3px; color: var(--text-3); font-size: 11px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.info-panel header button {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-2);
+  border-radius: 7px;
+  padding: 3px 9px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.info-panel header button:hover { border-color: var(--border-strong); color: var(--text); }
+.info-panel dl { margin: 0; padding: 8px 16px 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.info-panel dl > div { display: grid; grid-template-columns: 78px 1fr; gap: 10px; padding: 7px 0; border-bottom: 1px dashed var(--border); }
+.info-panel dl > div:last-child { border-bottom: none; }
+.info-panel dl > div.wide { grid-template-columns: 1fr; gap: 4px; }
+.info-panel dt { color: var(--text-3); font-size: 11.5px; }
+.info-panel dd { margin: 0; font-size: 12.5px; color: var(--text); overflow-wrap: anywhere; }
+.info-panel dl > div.wide dd { font-size: 11.5px; color: var(--text-2); }
+.info-panel .info-loading { margin: 0; padding: 22px 16px; color: var(--text-3); font-size: 12px; }
+.info-panel footer { padding: 10px 16px 14px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; }
+.info-panel footer button {
+  border: 1px solid var(--border-strong);
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: 8px;
+  padding: 6px 14px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.info-panel footer button:disabled { opacity: .5; cursor: default; }

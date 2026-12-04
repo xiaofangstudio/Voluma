@@ -7,6 +7,7 @@ import ToolkitPanel from "./ToolkitPanel";
 import FormPanel from "./FormPanel";
 import PrintPanel from "./PrintPanel";
 import CropPanel from "./CropPanel";
+import { DocInfoPanel } from "./DocInfoPanel";
 import TtsBar from "./TtsBar";
 import { IconChevronLeft, IconChevronRight } from "./Icons";
 import {
@@ -72,6 +73,7 @@ import {
   extractPages,
   flattenForm,
   readAnnotations,
+  rotatePages,
   saveAnnotations,
   saveFormValues,
   writeTextFile,
@@ -203,6 +205,7 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
 
   /* ---------- 1.4 页面裁边 ---------- */
   const [cropOpen, setCropOpen] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
   const [cropScope, setCropScope] = useState<CropScope>("page");
   const [cropInputs, setCropInputs] = useState<Record<keyof CropMargins, string>>({
     top: "",
@@ -214,6 +217,17 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
   const [cropBusy, setCropBusy] = useState(false);
   const [cropUndoable, setCropUndoable] = useState(false);
   const cropSnapshot = useRef<Record<keyof CropMargins, string> | null>(null);
+
+  /* ---------- 1.5 页面旋转 ---------- */
+  const [rotations, setRotations] = useState<Record<number, number>>({});
+  const [rotScope, setRotScope] = useState<"page" | "all">("page");
+  const [rotUndoable, setRotUndoable] = useState(false);
+  const rotationsRef = useRef<Record<number, number>>({});
+  const rotSnapshot = useRef<Record<number, number> | null>(null);
+  const rotDirty = useRef(false);
+  const rotTimer = useRef(0);
+  const flushRotationRef = useRef<() => Promise<void>>(async () => {});
+  rotationsRef.current = rotations;
 
   const toolRef = useRef<AnnotTool>(tool);
   const colorRef = useRef(color);
@@ -489,11 +503,13 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
 
   const requestClose = useCallback(() => {
     void flushSave();
+    void flushRotationRef.current();
     onClose();
   }, [flushSave, onClose]);
 
   const requestOpen = useCallback(() => {
     void flushSave();
+    void flushRotationRef.current();
     onOpenAnother();
   }, [flushSave, onOpenAnother]);
 
@@ -859,6 +875,65 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
     }
   }, [cropCanExport, cropBusy, flushSave, doc.path, doc.name, cropMargins, cropScope, page, onNotice]);
 
+  /* ---------- 1.5 页面旋转：即时预览 + 撤销 + 写回 /Rotate ---------- */
+  const flushRotation = useCallback(async () => {
+    flushRotationRef.current = flushRotation;
+    if (!IS_TAURI || doc.path.startsWith("browser:")) return;
+    if (!rotDirty.current) return;
+    const map = rotationsRef.current;
+    if (Object.keys(map).length === 0) {
+      rotDirty.current = false;
+      return;
+    }
+    try {
+      await rotatePages(doc.path, map, true);
+      rotDirty.current = false;
+    } catch (e) {
+      onNotice(`旋转保存失败：${String(e)}`);
+    }
+  }, [doc.path, onNotice]);
+
+  const scheduleRotationSave = useCallback(() => {
+    rotDirty.current = true;
+    window.clearTimeout(rotTimer.current);
+    rotTimer.current = window.setTimeout(() => void flushRotation(), 900);
+  }, [flushRotation]);
+
+  const applyRotate = useCallback(
+    (dir: 1 | -1, scope: "page" | "all") => {
+      if (loading || !numPages) return;
+      const targets =
+        scope === "all"
+          ? Array.from({ length: numPages }, (_, i) => i + 1)
+          : [page];
+      if (!rotSnapshot.current) {
+        rotSnapshot.current = { ...rotationsRef.current };
+        setRotUndoable(true);
+      }
+      setRotations((prev) => {
+        const next = { ...prev };
+        for (const t of targets) {
+          const cur = ((prev[t] ?? 0) + dir * 90) % 360;
+          const norm = ((cur % 360) + 360) % 360;
+          if (norm === 0) delete next[t];
+          else next[t] = norm;
+        }
+        return next;
+      });
+      scheduleRotationSave();
+    },
+    [loading, numPages, page, scheduleRotationSave]
+  );
+
+  const undoRotate = useCallback(() => {
+    const snap = rotSnapshot.current;
+    if (!snap) return;
+    setRotations(snap);
+    rotSnapshot.current = null;
+    setRotUndoable(false);
+    scheduleRotationSave();
+  }, [scheduleRotationSave]);
+
   /* ---------- 全页尺寸 ---------- */
   useEffect(() => {
     const d = docRef.current;
@@ -880,6 +955,14 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
     return () => {
       alive = false;
     };
+  }, [numPages]);
+
+  /* 文档重新加载时清空会话内旋转 */
+  useEffect(() => {
+    setRotations({});
+    rotSnapshot.current = null;
+    setRotUndoable(false);
+    rotDirty.current = false;
   }, [numPages]);
 
   /* ---------- 目录 ---------- */
@@ -1192,6 +1275,7 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
           text: true,
           query: queryRef.current,
           current: hitRef.current === n,
+          rotation: rotations[n] ?? 0,
         });
         await renderWidgetLayer(d, n, wrap, viewport);
         if (cancelled || token !== renderToken.current) return;
@@ -1218,7 +1302,7 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
     return () => {
       cancelled = true;
     };
-  }, [mode, page, zoom, avail, sizes, numPages, night, computeScale, viewPages]);
+  }, [mode, page, zoom, avail, sizes, numPages, night, computeScale, viewPages, rotations]);
 
   /* ---------- 连续模式比例 ---------- */
   useEffect(() => {
@@ -2172,6 +2256,14 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
     revealHit(hits[next]);
   };
 
+  const prevHit = () => {
+    if (!hits.length) return;
+    const prev = (hitIndex - 1 + hits.length) % hits.length;
+    setHitIndex(prev);
+    goTo(hits[prev].page);
+    revealHit(hits[prev]);
+  };
+
   const pickHit = (i: number) => {
     setHitIndex(i);
     goTo(hits[i].page);
@@ -2204,12 +2296,19 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
         pagesOpen={pmOpen}
         toolsOpen={toolsOpen}
         cropOpen={cropOpen}
+        infoOpen={infoOpen}
         formsOpen={formsOpen}
         printOpen={printOpen}
         formCount={formFieldCount}
         ttsOpen={ttsOpen}
         exportBusy={exportBusy}
         textBusy={textBusy}
+        rotScope={rotScope}
+        rotCanUndo={rotUndoable}
+        onRotateCW={() => applyRotate(1, rotScope)}
+        onRotateCCW={() => applyRotate(-1, rotScope)}
+        onRotateUndo={undoRotate}
+        onRotateScope={setRotScope}
         onOpen={requestOpen}
         onZoomIn={zoomIn}
         onZoomOut={zoomOut}
@@ -2232,6 +2331,7 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
         onPages={togglePages}
         onTools={toggleTools}
         onCrop={toggleCrop}
+        onInfo={() => setInfoOpen((value) => !value)}
         onForms={toggleForms}
         onPrint={togglePrint}
         onExport={() => void exportClean()}
@@ -2266,6 +2366,7 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
             onClose={() => setPanel(null)}
             inputRef={searchInput}
             onEnter={nextHit}
+            onPrev={prevHit}
             onOpenThumbs={() => setPanel("thumbs")}
             bookmarks={bookmarks}
             selectedBookmark={selectedBookmark}
@@ -2300,6 +2401,7 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
               currentHitPage={hitPage}
               annots={annots}
               selectedAnnot={selectedAnnot}
+              rotations={rotations}
               onVisiblePage={(n) => setPage(n)}
             />
           ) : (
@@ -2440,6 +2542,17 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
           onClose={() => setToolsOpen(false)}
           onNotice={onNotice}
           beforeRun={flushSave}
+        />
+      )}
+
+      {infoOpen && (
+        <DocInfoPanel
+          data={doc.data}
+          path={doc.path}
+          name={doc.name}
+          pages={numPages}
+          onClose={() => setInfoOpen(false)}
+          onNotice={onNotice}
         />
       )}
 

@@ -79,7 +79,15 @@ type RenderOpts = {
   dpr?: number;
   query?: string;
   current?: boolean;
+  /** 会话内追加旋转（0/90/180/270），叠加在页面原生 /Rotate 上 */
+  rotation?: number;
 };
+
+/** 旋转 90/270 时宽高互换，返回排版用尺寸 */
+export function rotatedSize(base: BaseSize, rotation: number): BaseSize {
+  const r = ((rotation % 360) + 360) % 360;
+  return r === 90 || r === 270 ? { w: base.h, h: base.w } : { w: base.w, h: base.h };
+}
 
 /** 把一页画进给定容器（先清空），可选生成文本层与搜索高亮 */
 export async function renderPageInto(
@@ -90,7 +98,9 @@ export async function renderPageInto(
   opts: RenderOpts = {}
 ): Promise<{ width: number; height: number; viewport: ViewportLike }> {
   const page = await doc.getPage(n);
-  const viewport = page.getViewport({ scale: cssScale });
+  const nativeRot = page.rotate || 0;
+  const totalRot = (((nativeRot + (opts.rotation ?? 0)) % 360) + 360) % 360;
+  const viewport = page.getViewport({ scale: cssScale, rotation: totalRot });
   const dpr = opts.dpr ?? Math.min(window.devicePixelRatio || 1, 2);
 
   const width = Math.floor(viewport.width);
