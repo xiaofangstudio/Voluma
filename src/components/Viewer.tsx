@@ -76,6 +76,7 @@ import {
   rotatePages,
   saveAnnotations,
   saveFormValues,
+  writeBinaryFile,
   writeTextFile,
 } from "../lib/tauri";
 import {
@@ -202,6 +203,7 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
   const [printText, setPrintText] = useState("");
   const [exportBusy, setExportBusy] = useState(false);
   const [textBusy, setTextBusy] = useState(false);
+  const [imageBusy, setImageBusy] = useState(false);
 
   /* ---------- 1.4 页面裁边 ---------- */
   const [cropOpen, setCropOpen] = useState(false);
@@ -772,6 +774,64 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
       setTextBusy(false);
     }
   }, [doc.path, doc.name, numPages, textBusy, onNotice]);
+
+  /* ---------- 1.8 页面导出为 PNG ---------- */
+  const exportPageImage = useCallback(async (all: boolean) => {
+    if (!IS_TAURI || doc.path.startsWith("browser:")) {
+      onNotice("导出图片只在桌面版可用");
+      return;
+    }
+    const d = docRef.current;
+    if (!d || numPages === 0) return;
+    if (imageBusy) return;
+    const targets = all ? Array.from({ length: numPages }, (_, i) => i + 1) : [page];
+    setImageBusy(true);
+    try {
+      const sep = doc.path.includes("\\") ? "\\" : "/";
+      const cut = doc.path.lastIndexOf(sep);
+      const dir = cut >= 0 ? doc.path.slice(0, cut + 1) : "";
+      const base = doc.name.replace(/\.pdf$/i, "");
+      let dest: string | null = null;
+      if (all) {
+        const { open } = await import("@tauri-apps/plugin-dialog");
+        const picked = await open({ directory: true, multiple: false, title: "选择导出图片的文件夹" });
+        dest = typeof picked === "string" ? picked : null;
+      } else {
+        const { save } = await import("@tauri-apps/plugin-dialog");
+        const picked = await save({
+          title: "导出当前页为图片",
+          defaultPath: `${dir}${base}-第${page}页.png`,
+          filters: [{ name: "PNG 图片", extensions: ["png"] }],
+        });
+        dest = typeof picked === "string" ? picked : null;
+      }
+      if (!dest) return;
+      let done = 0;
+      for (const n of targets) {
+        const pdfPage = await d.getPage(n);
+        const viewport = pdfPage.getViewport({ scale: 2, rotation: (rotations[n] ?? pdfPage.rotate ?? 0) as number });
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(viewport.width);
+        canvas.height = Math.round(viewport.height);
+        const ctx = canvas.getContext("2d");
+        if (!ctx) throw new Error("画布不可用");
+        await pdfPage.render({ canvasContext: ctx, viewport }).promise;
+        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+        if (!blob) throw new Error("生成 PNG 失败");
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        const target = all
+          ? `${dest.replace(/[\\/]$/, "")}${sep}${base}-第${n}页.png`
+          : dest;
+        await writeBinaryFile(target, bytes);
+        done += 1;
+      }
+      onNotice(all ? `已导出 ${done} 张 PNG` : `已导出第 ${page} 页 PNG`);
+    } catch (e) {
+      onNotice(`导出图片失败：${String(e)}`);
+    } finally {
+      setImageBusy(false);
+    }
+  }, [doc.path, doc.name, numPages, page, rotations, imageBusy, onNotice]);
 
   /* ---------- 1.4 裁边 ---------- */
   const cropMargins: CropMargins = useMemo(() => {
@@ -2336,6 +2396,8 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
         onPrint={togglePrint}
         onExport={() => void exportClean()}
         onExportText={() => void exportText()}
+        onExportImage={(all) => void exportPageImage(all)}
+        imageBusy={imageBusy}
         onTts={toggleTts}
         onClose={requestClose}
       />

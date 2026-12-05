@@ -3525,3 +3525,9 @@ input {
   cursor: pointer;
 }
 .info-panel footer button:disabled { opacity: .5; cursor: default; }
+
+/* RIBBON-FIT: 功能区换行，不让按钮被裁在边缘 */
+.vol-ribbon { height: auto; min-height: 74px; max-height: 168px; flex-wrap: wrap; overflow-y: auto; overflow-x: hidden; row-gap: 2px; }
+
+/* RIBBON-FIT v2: 功能区按内容增高，按钮不被裁 */
+.vol-ribbon { display: flex; flex-wrap: wrap; align-content: flex-start; height: auto; max-height: none; overflow: visible; row-gap: 4px; }

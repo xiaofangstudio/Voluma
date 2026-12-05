@@ -31,8 +31,12 @@ export async function writeTextFile(path: string, contents: string): Promise<num
   return invoke<number>("write_text", { path, contents });
 }
 
-export async function readAnnotations(path: string): Promise<Annot[]> {
-  return invoke<Annot[]>("read_annotations", { path });
+/** 把 PNG 等二进制写到用户选择的路径，返回字节数。 */
+export async function writeBinaryFile(path: string, bytes: Uint8Array): Promise<number> {
+  return invoke<number>("write_binary", { path, bytes: Array.from(bytes) });
+}
+
+export async function readAnnotations(path: string): Promise<Annot[]> {  return invoke<Annot[]>("read_annotations", { path });
 }
 
 export type SaveResult = { annotations: number; bytes: number };

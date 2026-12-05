@@ -84,6 +84,8 @@ type Props = {
   onPrint: () => void;
   onExport: () => void;
   onExportText: () => void;
+  onExportImage: (all: boolean) => void;
+  imageBusy: boolean;
   onClose: () => void;
 };
 
@@ -203,6 +205,8 @@ export default function TopBar({
   onPrint,
   onExport,
   onExportText,
+  onExportImage,
+  imageBusy,
   onClose,
 }: Props) {
   const [tab, setTab] = React.useState<RibbonTab>("开始");
@@ -279,6 +283,8 @@ export default function TopBar({
               <RibbonTool icon={<IconPrint />} label="打印" onClick={onPrint} active={printOpen} />
               <RibbonTool icon={<IconExport />} label="去注释导出" onClick={onExport} disabled={exportBusy} ariaLabel="导出无注释版" />
               <RibbonTool icon={<IconText />} label="导出文本" onClick={onExportText} disabled={textBusy} ariaLabel="导出纯文本" />
+              <RibbonTool icon={<IconExport />} label="导出图片" onClick={() => onExportImage(false)} disabled={imageBusy} ariaLabel="当前页导出 PNG" />
+              <RibbonTool icon={<IconExport />} label="全部页图片" onClick={() => onExportImage(true)} disabled={imageBusy} ariaLabel="全部页导出 PNG" />
             </RibbonGroup>
           </>
         ) : null}
