@@ -383,3 +383,11 @@ the fold shadow at 8% black.
 
 *小方工作室 · Voluma 1.6.0 · 文档属性版 ｜ 2026-12-04*
 
+## 功能补全：内联 AcroForm 写入（2026-12-06）
+
+- `acroform_id` 不再对「AcroForm 是内联字典」的 PDF 直接报「暂不支持写入」：先把内联字典提升为间接对象（`add_object`），回写目录的 `AcroForm` 引用，再继续填值与展平；同一文件只提升一次，后续字段共用。
+- 修正展平路径的双重可变借用（先取 AcroForm 对象号，再取字体资源），`cargo check` 通过。
+- 新增单测 `promotes_inline_acroform_before_writing`：手工构造带内联 AcroForm 的 PDF，断言 `Fields` 可收集、写入成功、目录 `AcroForm` 已变为间接引用；`cargo test` 通过。
+- 已知边界：单测覆盖内联对象提升与写入主路径，尚未用真实扫描件/第三方表单做展平后视觉比对。
+- 重建产物：`Voluma_1.8.0.exe`（SHA-256 `B8CF0E5B93BF57D474D6994B5DDF58049D55909E3C88BEE8E2F7E00234D074ED`）、`Voluma_1.8.0_x64-setup.exe`（`D56CD16225AEBD7C6AEF08EF642C8E5CDEF466319C7CE9AD7C3A143B9FF8A8A2`）。
+

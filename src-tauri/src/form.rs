@@ -137,12 +137,13 @@ fn apply_field(doc: &mut Document, field: &NamedField, fv: &FieldValue) -> Resul
     if field.ft == "Tx" || field.ft == "Ch" {
         let text = value_text(&fv.value);
         let ascii = is_drawable_ascii(&text);
+        let acro = acroform_id(doc)?;
         for wid in &field.widgets {
             let widget = widget_dict(doc, *wid)?;
             let [x1, y1, x2, y2] = rect_of(&widget)?;
             let w = (x2 - x1).abs().max(1.0);
             let h = (y2 - y1).abs().max(1.0);
-            let font = font_resource(doc, acroform_id(doc)?)?;
+            let font = font_resource(doc, acro)?;
             let ap = if ascii {
                 text_appearance(&text, w, h, field.multiline, &font)
             } else {
@@ -300,14 +301,31 @@ fn is_widget_object(doc: &Document, id: ObjectId) -> bool {
         .unwrap_or(false)
 }
 
-fn acroform_id(doc: &Document) -> Result<ObjectId, String> {
-    let catalog = catalog(doc)?;
+fn acroform_id(doc: &mut Document) -> Result<ObjectId, String> {
+    let catalog_id = doc
+        .trailer
+        .get(b"Root")
+        .ok()
+        .and_then(|o| o.as_reference().ok())
+        .ok_or_else(|| "找不到 PDF 目录对象".to_string())?;
+    let catalog = doc
+        .get_object(catalog_id)
+        .map_err(|_| "找不到 PDF 目录对象".to_string())?
+        .as_dict()
+        .map_err(|_| "PDF 目录不是字典".to_string())?
+        .clone();
     match catalog.get(b"AcroForm") {
         Ok(Object::Reference(id)) => Ok(*id),
-        Ok(Object::Dictionary(d)) => {
-            // 直接内联的表单极少见，展平时需要间接对象；先保留错误提示
-            let _ = d;
-            Err("表单定义是内联对象，暂不支持写入".into())
+        Ok(Object::Dictionary(dict)) => {
+            // 内联 AcroForm 无法被字段引用，先提升为间接对象再改写目录指向
+            let id = doc.add_object(Object::Dictionary(dict.clone()));
+            let catalog = doc
+                .get_object_mut(catalog_id)
+                .map_err(|_| "找不到 PDF 目录对象".to_string())?
+                .as_dict_mut()
+                .map_err(|_| "PDF 目录不是字典".to_string())?;
+            catalog.set("AcroForm", Object::Reference(id));
+            Ok(id)
         }
         _ => Err("这个 PDF 没有可填写的表单".into()),
     }
@@ -1256,8 +1274,8 @@ mod tests {
         let mut doc = Document::load(&target).unwrap();
         apply_values(&mut doc, &sample_fields()).unwrap();
         doc.save(&target).unwrap();
-        let doc = Document::load(&target).unwrap();
-        let acro = acroform_id(&doc).unwrap();
+        let mut doc = Document::load(&target).unwrap();
+        let acro = acroform_id(&mut doc).unwrap();
         let fields = collect_fields(&doc, acro).unwrap();
         let name = fields.iter().find(|f| f.name == "name").unwrap();
         let d = doc.get_object(name.id).unwrap().as_dict().unwrap();
@@ -1372,6 +1390,46 @@ mod tests {
         let mut doc = Document::load_mem(&bytes).unwrap();
         let err = apply_values(&mut doc, &sample_fields()).unwrap_err();
         assert!(err.contains("没有"));
+    }
+
+    #[test]
+    fn promotes_inline_acroform_before_writing() {
+        use lopdf::dictionary;
+        let mut doc = Document::new();
+        let field_id = doc.add_object(Object::Dictionary(dictionary! {
+            "Type" => Object::Name(b"Annot".to_vec()),
+            "Subtype" => Object::Name(b"Widget".to_vec()),
+            "FT" => Object::Name(b"Tx".to_vec()),
+            "T" => Object::string_literal("name"),
+            "Rect" => Object::Array(vec![0.into(), 0.into(), 160.into(), 24.into()]),
+            "DA" => Object::string_literal("/Helv 12 Tf 0 g"),
+        }));
+        let pages_id = doc.add_object(Object::Dictionary(dictionary! {
+            "Type" => "Pages",
+            "Kids" => Object::Array(vec![]),
+            "Count" => 0,
+        }));
+        let catalog_id = doc.add_object(Object::Dictionary(dictionary! {
+            "Type" => "Catalog",
+            "Pages" => Object::Reference(pages_id),
+            "AcroForm" => Object::Dictionary(dictionary! {
+                "Fields" => Object::Array(vec![Object::Reference(field_id)]),
+            }),
+        }));
+        doc.trailer.set("Root", Object::Reference(catalog_id));
+        let fields = vec![FieldValue {
+            name: "name".into(),
+            kind: "text".into(),
+            value: Value::String("Alice Chen".into()),
+        }];
+        let count = apply_values(&mut doc, &fields).unwrap();
+        assert_eq!(count, 1);
+        let catalog = doc.get_object(catalog_id).unwrap().as_dict().unwrap();
+        assert!(matches!(catalog.get(b"AcroForm"), Ok(Object::Reference(_))));
+        let acro = acroform_id(&mut doc).unwrap();
+        let collected = collect_fields(&doc, acro).unwrap();
+        assert_eq!(collected.len(), 1);
+        assert_eq!(collected[0].name, "name");
     }
 }
 
