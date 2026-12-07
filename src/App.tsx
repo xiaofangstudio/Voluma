@@ -50,6 +50,17 @@ export default function App() {
     });
   }, []);
 
+  const clearRecents = useCallback(() => {
+    if (IS_TAURI) persistRecents([]);
+    setRecents([]);
+    showToast("已清空最近文件记录，磁盘上的 PDF 没有动");
+  }, [showToast]);
+
+  const removeRecent = useCallback((target: string) => {
+    updateRecents((prev) => prev.filter((item) => item.path !== target));
+    showToast("已从最近记录移除，磁盘上的 PDF 没有动");
+  }, [showToast, updateRecents]);
+
   const openByPath = useCallback(
     async (path: string, seed?: RecentItem) => {
       setBusy(true);
@@ -181,6 +192,8 @@ export default function App() {
           recents={recents}
           onOpenPicker={openPicker}
           onOpenRecent={(item) => openByPath(item.path, item)}
+          onClearRecents={clearRecents}
+          onRemoveRecent={removeRecent}
           busy={busy}
         />
       )}

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { BrandMark, IconDoc, IconOpen } from "./Icons";
 import ThemeMenu from "./ThemeMenu";
 import { RecentItem, relativeTime } from "../lib/recents";
@@ -8,11 +8,14 @@ type Props = {
   recents: RecentItem[];
   onOpenPicker: () => void;
   onOpenRecent: (item: RecentItem) => void;
+  onClearRecents: () => void;
+  onRemoveRecent: (path: string) => void;
   busy: boolean;
 };
 
-export default function Welcome({ recents, onOpenPicker, onOpenRecent, busy }: Props) {
+export default function Welcome({ recents, onOpenPicker, onOpenRecent, onClearRecents, onRemoveRecent, busy }: Props) {
   const cards = recents.slice(0, 8);
+  const [confirmClear, setConfirmClear] = useState(false);
 
   return (
     <div className="welcome">
@@ -33,7 +36,25 @@ export default function Welcome({ recents, onOpenPicker, onOpenRecent, busy }: P
         </div>
 
         <section className="welcome-recent" aria-label="最近文件">
-          <h2>最近文件</h2>
+          <div className="welcome-recent-head">
+            <h2>最近文件</h2>
+            {recents.length > 0 && (
+              <button
+                className={"recent-clear" + (confirmClear ? " is-confirm" : "")}
+                onClick={() => {
+                  if (!confirmClear) {
+                    setConfirmClear(true);
+                    window.setTimeout(() => setConfirmClear(false), 3000);
+                    return;
+                  }
+                  setConfirmClear(false);
+                  onClearRecents();
+                }}
+              >
+                {confirmClear ? "再点一次清空" : "清空记录"}
+              </button>
+            )}
+          </div>
           {recents.length === 0 && (
             <div className="welcome-empty">
               还没有打开过文件。
@@ -42,7 +63,20 @@ export default function Welcome({ recents, onOpenPicker, onOpenRecent, busy }: P
             </div>
           )}
           {recents.map((r) => (
-            <button key={r.path} className="recent-row" onClick={() => onOpenRecent(r)} title={r.path}>
+            <div
+              key={r.path}
+              className="recent-row"
+              role="button"
+              tabIndex={0}
+              onClick={() => onOpenRecent(r)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  onOpenRecent(r);
+                }
+              }}
+              title={r.path}
+            >
               <span className="mini">
                 {r.cover ? <img src={r.cover} alt="" draggable={false} /> : <IconDoc size={16} />}
               </span>
@@ -52,7 +86,19 @@ export default function Welcome({ recents, onOpenPicker, onOpenRecent, busy }: P
                   读到 {r.lastPage}/{r.pages || "?"} 页 · {relativeTime(r.updatedAt)}
                 </span>
               </span>
-            </button>
+              <button
+                type="button"
+                className="recent-remove"
+                title="从最近记录移除（不删除文件）"
+                aria-label={`从最近记录移除 ${r.name}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onRemoveRecent(r.path);
+                }}
+              >
+                ×
+              </button>
+            </div>
           ))}
         </section>
 
@@ -60,7 +106,7 @@ export default function Welcome({ recents, onOpenPicker, onOpenRecent, busy }: P
           <span>本地优先 · 零账号</span>
           <span className="welcome-foot-right">
             <ThemeMenu variant="chip" placement="up" />
-            <span>v1.8.0</span>
+            <span>v1.10.0</span>
           </span>
         </div>
       </aside>
