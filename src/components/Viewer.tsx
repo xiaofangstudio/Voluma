@@ -95,6 +95,7 @@ export type DocHandle = {
   data: ArrayBuffer;
   startPage: number;
   startZoom: number | "fit";
+  password?: string;
 };
 
 type Props = {
@@ -332,7 +333,7 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
     resetCropState();
     clearPrintDocument();
 
-    openPdf(doc.data)
+    openPdf(doc.data, doc.password)
       .then(async (d) => {
         if (!alive) {
           d.destroy();
@@ -2425,6 +2426,7 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
             onPickAnnot={pickAnnot}
             onDeleteAnnot={deleteAnnot}
             onRecolorAnnot={recolorAnnot}
+            onNotice={onNotice}
             onClose={() => setPanel(null)}
             inputRef={searchInput}
             onEnter={nextHit}
@@ -2613,6 +2615,7 @@ export default function Viewer({ doc, onClose, onProgress, onMeta, onNotice, onO
           path={doc.path}
           name={doc.name}
           pages={numPages}
+          password={doc.password}
           onClose={() => setInfoOpen(false)}
           onNotice={onNotice}
         />

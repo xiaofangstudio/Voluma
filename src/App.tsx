@@ -4,6 +4,7 @@ import Welcome from "./components/Welcome";
 import Viewer, { type DocHandle } from "./components/Viewer";
 import { loadRecents, persistRecents, upsertRecent, patchRecent, type RecentItem } from "./lib/recents";
 import { IS_TAURI, baseName, pickPdf, readDocument } from "./lib/tauri";
+import { openPdf } from "./lib/pdf";
 
 type Phase = "splash" | "welcome" | "viewer";
 
@@ -13,6 +14,9 @@ export default function App() {
   const [splashMounted, setSplashMounted] = useState(true);
   const [recents, setRecents] = useState<RecentItem[]>(() => (IS_TAURI ? loadRecents() : []));
   const [doc, setDoc] = useState<DocHandle | null>(null);
+  const [passwordAsk, setPasswordAsk] = useState<{ wrong: boolean } | null>(null);
+  const passwordResolve = useRef<((value: string | null) => void) | null>(null);
+  const [passwordValue, setPasswordValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
@@ -61,17 +65,50 @@ export default function App() {
     showToast("已从最近记录移除，磁盘上的 PDF 没有动");
   }, [showToast, updateRecents]);
 
+  const askPassword = useCallback((wrong: boolean) => new Promise<string | null>((resolve) => {
+    passwordResolve.current = resolve;
+    setPasswordValue("");
+    setPasswordAsk({ wrong });
+  }), []);
+
+  const settlePassword = useCallback((value: string | null) => {
+    const resolve = passwordResolve.current;
+    passwordResolve.current = null;
+    setPasswordAsk(null);
+    resolve?.(value);
+  }, []);
+
+  const isPasswordError = (error: unknown): boolean => {
+    const item = error as { name?: string; code?: number; message?: string } | null;
+    return item?.name === "PasswordException" || item?.code === 1 || item?.code === 2 || /password/i.test(item?.message ?? "");
+  };
+
   const openByPath = useCallback(
     async (path: string, seed?: RecentItem) => {
       setBusy(true);
       try {
         const data = await readDocument(path);
+        let password: string | undefined;
+        let opened = false;
+        while (!opened) {
+          try {
+            const probe = await openPdf(data.slice(0), password);
+            probe.destroy();
+            opened = true;
+          } catch (error) {
+            if (!isPasswordError(error)) throw error;
+            const answer = await askPassword(Boolean(password));
+            if (answer === null) throw new Error("已取消输入打开密码");
+            password = answer;
+          }
+        }
         setDoc({
           path,
           name: baseName(path),
           data,
           startPage: seed?.lastPage ?? 1,
           startZoom: seed?.zoom ?? 100,
+          password,
         });
         setPhase("viewer");
       } catch (e) {
@@ -81,7 +118,7 @@ export default function App() {
         setBusy(false);
       }
     },
-    [showToast, updateRecents]
+    [askPassword, showToast, updateRecents]
   );
 
   const openPicker = useCallback(async () => {
@@ -183,6 +220,19 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [openPicker, busy]);
 
+  useEffect(() => {
+    (window as unknown as { __voluma?: unknown }).__voluma = {
+      version: "1.14.0",
+      open: (path: string) => openByPath(path),
+      close: () => setPhase("welcome"),
+      state: () => ({ phase, doc: doc ? { path: doc.path, name: doc.name, hasPassword: !!doc.password } : null }),
+    };
+    return () => {
+      const target = window as unknown as { __voluma?: unknown };
+      if (target.__voluma) delete target.__voluma;
+    };
+  }, [doc, openByPath, phase]);
+
   return (
     <>
       {splashMounted && <Splash fading={splashFading} />}
@@ -218,6 +268,30 @@ export default function App() {
         hidden
         onChange={onBrowserFile}
       />
+
+      {passwordAsk && (
+        <div className="password-mask" role="dialog" aria-modal="true" aria-label="需要打开密码">
+          <form
+            className="password-card"
+            onSubmit={(event) => { event.preventDefault(); settlePassword(passwordValue); }}
+          >
+            <h3>{passwordAsk.wrong ? "密码不正确" : "这份 PDF 已加密"}</h3>
+            <p>{passwordAsk.wrong ? "再试一次；密码区分大小写。" : "输入打开密码后继续，密码只在本机内存中使用，不会保存到磁盘。"}</p>
+            <input
+              autoFocus
+              type="password"
+              value={passwordValue}
+              placeholder="PDF 打开密码"
+              onChange={(event) => setPasswordValue(event.target.value)}
+              onKeyDown={(event) => { if (event.key === "Escape") settlePassword(null); }}
+            />
+            <div className="password-actions">
+              <button type="button" onClick={() => settlePassword(null)}>取消</button>
+              <button type="submit" disabled={!passwordValue}>打开</button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {toast && <div className="toast">{toast}</div>}
     </>

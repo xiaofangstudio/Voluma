@@ -7,6 +7,7 @@ type Props = {
   path: string;
   name: string;
   pages: number;
+  password?: string;
   onClose: () => void;
   onNotice: (message: string) => void;
 };
@@ -21,7 +22,7 @@ function toDate(value: unknown): string {
   return Number.isNaN(date.getTime()) ? raw : date.toLocaleString("zh-CN", { hour12: false });
 }
 
-export function DocInfoPanel({ data, path, name, pages, onClose, onNotice }: Props) {
+export function DocInfoPanel({ data, path, name, pages, password, onClose, onNotice }: Props) {
   const [rows, setRows] = useState<InfoRow[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -35,7 +36,7 @@ export function DocInfoPanel({ data, path, name, pages, onClose, onNotice }: Pro
         { label: "大小", value: humanSize(data.byteLength) },
       ];
       try {
-        const task = openPdf(data.slice(0));
+        const task = openPdf(data.slice(0), password);
         const doc = await task;
         const meta = await doc.getMetadata().catch(() => null);
         const info = (meta?.info ?? {}) as Record<string, unknown>;

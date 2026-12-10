@@ -1730,6 +1730,17 @@ input {
   color: var(--text-3);
 }
 .annots-sort button.on { background: #fff; color: var(--text); box-shadow: 0 1px 2px rgba(36, 26, 29, 0.08); }
+.annots-tools { display: flex; align-items: center; gap: 6px; }
+.annots-copy {
+  font-size: var(--fs-12);
+  padding: 2px 9px;
+  border-radius: var(--r-full);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+  background: transparent;
+}
+.annots-copy:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.annots-copy:disabled { opacity: 0.45; cursor: default; }
 .annot-list { flex: 1; overflow: auto; padding: 6px 8px 16px; }
 .annot-row {
   position: relative;
@@ -3608,3 +3619,86 @@ input {
 
 /* RIBBON-FIT v2: 功能区按内容增高，按钮不被裁 */
 .vol-ribbon { display: flex; flex-wrap: wrap; align-content: flex-start; height: auto; max-height: none; overflow: visible; row-gap: 4px; }
+
+/* 1.12 注释类型筛选 */
+.annots-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 0 10px 8px;
+}
+
+.annot-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border: 1px solid var(--line, #e2e2e2);
+  border-radius: 999px;
+  background: var(--panel, #fff);
+  color: var(--muted, #777);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.annot-chip:hover {
+  border-color: var(--accent, #c8794f);
+  color: var(--ink, #333);
+}
+
+.annot-chip.on {
+  border-color: var(--accent, #c8794f);
+  background: rgba(200, 121, 79, 0.12);
+  color: var(--ink, #333);
+}
+
+.annot-chip em {
+  font-style: normal;
+  font-size: 9.5px;
+  opacity: 0.7;
+}
+
+/* 1.13 注释搜索 */
+.annots-search {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+
+.annots-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 5px 9px;
+  border: 1px solid var(--line, #d8d8d8);
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  outline: none;
+}
+
+.annots-search input:focus {
+  border-color: var(--accent, #3b82f6);
+}
+
+.annots-search-clear {
+  flex: 0 0 auto;
+  padding: 4px 9px;
+  border: 1px solid var(--line, #d8d8d8);
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.password-mask { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: rgba(36, 26, 29, .42); backdrop-filter: blur(3px); }
+.password-card { width: min(420px, calc(100vw - 48px)); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-16); padding: 22px; box-shadow: 0 24px 60px rgba(36, 26, 29, .24); }
+.password-card h3 { margin: 0 0 8px; font-size: var(--fs-17, 17px); color: var(--text); }
+.password-card p { margin: 0 0 14px; font-size: var(--fs-12, 12px); line-height: 1.65; color: var(--text-2); }
+.password-card input { width: 100%; height: 38px; padding: 0 11px; border: 1px solid var(--border-strong); border-radius: var(--r-8); background: var(--surface-2); color: var(--text); font-size: var(--fs-13, 13px); outline: none; }
+.password-card input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.password-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.password-actions button { height: 34px; padding: 0 16px; border-radius: var(--r-full); border: 1px solid var(--border-strong); background: var(--surface); color: var(--text-2); font-size: var(--fs-13, 13px); }
+.password-actions button[type="submit"] { border-color: var(--accent); background: var(--accent); color: #fff; font-weight: 600; }
+.password-actions button[type="submit"]:disabled { opacity: .45; }

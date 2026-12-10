@@ -14,10 +14,10 @@ export type BaseSize = { w: number; h: number };
 export type OutlineNode = { title: string; page: number | null; children: OutlineNode[] };
 export type SearchHit = { page: number; index: number; order: number; snippet: string };
 
-export async function openPdf(data: ArrayBuffer): Promise<PDFDocumentProxy> {
+export async function openPdf(data: ArrayBuffer, password?: string): Promise<PDFDocumentProxy> {
   // pdf.js 会接管传入的缓冲区，先复制一份，避免调用方拿到的字节被 detach
   const copy = new Uint8Array(data.slice(0));
-  return pdfjs.getDocument({ data: copy, isEvalSupported: false }).promise;
+  return pdfjs.getDocument({ data: copy, isEvalSupported: false, password: password || undefined }).promise;
 }
 
 /** 渲染 240×180 的封面缩略图，供最近文件卡片墙使用 */

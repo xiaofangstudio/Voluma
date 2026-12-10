@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { IconBookmark, IconClose, IconSearch } from "./Icons";
 import type { Bookmark } from "../lib/bookmarks";
 import {
@@ -38,6 +39,7 @@ type Props = {
   onPickAnnot: (a: Annot) => void;
   onDeleteAnnot: (id: string) => void;
   onRecolorAnnot: (id: string, color: string) => void;
+  onNotice?: (msg: string) => void;
   onClose: () => void;
   inputRef: React.RefObject<HTMLInputElement>;
   onEnter: () => void;
@@ -209,6 +211,7 @@ export default function Sidebar({
   onPickAnnot,
   onDeleteAnnot,
   onRecolorAnnot,
+  onNotice,
   onClose,
   inputRef,
   onEnter,
@@ -226,15 +229,44 @@ export default function Sidebar({
 }: Props) {
   const [sort, setSort] = useState<"page" | "time">("page");
   const [collapsed, setCollapsed] = useState(false);
+  const [kindFilter, setKindFilter] = useState<"all" | Annot["type"]>("all");
+  const [annotQuery, setAnnotQuery] = useState("");
+  const kindCounts = useMemo(() => {
+    const counts: Array<{ type: Annot["type"]; count: number }> = [];
+    for (const annot of annots) {
+      const slot = counts.find((item) => item.type === annot.type);
+      if (slot) slot.count += 1;
+      else counts.push({ type: annot.type, count: 1 });
+    }
+    return counts.sort((a, b) => b.count - a.count);
+  }, [annots]);
   const ordered = useMemo(() => {
-    const list = annots.slice();
+    const query = annotQuery.trim().toLowerCase();
+    const list = annots.filter((annot) => {
+      if (kindFilter !== "all" && annot.type !== kindFilter) return false;
+      if (!query) return true;
+      const haystack = `${annot.text ?? ""} ${ANNOT_LABEL[annot.type]} 第${annot.page}页`.toLowerCase();
+      return haystack.includes(query);
+    });
     if (sort === "page") {
       list.sort((a, b) => (a.page - b.page) || (a.createdAt - b.createdAt));
     } else {
       list.sort((a, b) => b.createdAt - a.createdAt);
     }
     return list;
-  }, [annots, sort]);
+  }, [annots, kindFilter, sort, annotQuery]);
+
+  const copyAnnots = async () => {
+    const text = ordered
+      .map((a) => `第 ${a.page} 页 · ${ANNOT_LABEL[a.type]} · ${annotSnippet(a)}`)
+      .join("\r\n");
+    try {
+      await invoke("copy_text", { text });
+      onNotice?.(`${ordered.length} 条注释清单已复制`);
+    } catch (error) {
+      onNotice?.(`复制失败：${String(error)}`);
+    }
+  };
 
   const title =
     kind === "outline"
@@ -371,20 +403,81 @@ export default function Sidebar({
       {kind === "annots" && (
         <div className="panel-body annots-body">
           <div className="annots-head">
-            <span>{annotsLoading ? "正在读取…" : `${annots.length} 条注释`}</span>
-            <div className="annots-sort">
-              <button className={sort === "page" ? "on" : ""} onClick={() => setSort("page")}>
-                按页
+            <span>
+              {annotsLoading
+                ? "正在读取…"
+                : kindFilter === "all" && !annotQuery.trim()
+                  ? `${annots.length} 条注释`
+                  : `${ordered.length} / ${annots.length} 条`}
+            </span>
+            <div className="annots-tools">
+              <button
+                className="annots-copy"
+                onClick={() => void copyAnnots()}
+                disabled={annotsLoading || ordered.length === 0}
+                title="把注释按页序拼成纯文本，方便贴进待办或发给别人"
+              >
+                复制清单
               </button>
-              <button className={sort === "time" ? "on" : ""} onClick={() => setSort("time")}>
-                按时间
-              </button>
+              <div className="annots-sort">
+                <button className={sort === "page" ? "on" : ""} onClick={() => setSort("page")}>
+                  按页
+                </button>
+                <button className={sort === "time" ? "on" : ""} onClick={() => setSort("time")}>
+                  按时间
+                </button>
+              </div>
             </div>
           </div>
+
+          {!annotsLoading && annots.length > 0 && (
+            <div className="annots-filter" aria-label="按注释类型筛选">
+              <button
+                className={`annot-chip${kindFilter === "all" ? " on" : ""}`}
+                onClick={() => setKindFilter("all")}
+              >
+                全部<em>{annots.length}</em>
+              </button>
+              {kindCounts.map((item) => (
+                <button
+                  key={item.type}
+                  className={`annot-chip${kindFilter === item.type ? " on" : ""}`}
+                  onClick={() => setKindFilter(item.type)}
+                >
+                  {ANNOT_LABEL[item.type]}
+                  <em>{item.count}</em>
+                </button>
+              ))}
+            </div>
+          )}
 
           {!annotsLoading && annots.length === 0 && (
             <div className="panel-empty">
               还没有注释。选中文字后用高亮，或在上方工具栏里选矩形、画笔、便签。
+            </div>
+          )}
+
+          {!annotsLoading && annots.length > 0 && (
+            <div className="annots-search">
+              <input
+                value={annotQuery}
+                onChange={(event) => setAnnotQuery(event.target.value)}
+                placeholder="搜注释内容、页码或类型"
+                spellCheck={false}
+              />
+              {annotQuery.trim() ? (
+                <button className="annots-search-clear" onClick={() => setAnnotQuery("")} title="清空搜索">
+                  清空
+                </button>
+              ) : null}
+            </div>
+          )}
+
+          {!annotsLoading && annots.length > 0 && ordered.length === 0 && (
+            <div className="panel-empty">
+              {annotQuery.trim()
+                ? "没有匹配的注释，换个关键词或切回全部类型。"
+                : "这一类还没有注释，换个类型看看。"}
             </div>
           )}
 

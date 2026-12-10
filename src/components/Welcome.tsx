@@ -106,7 +106,7 @@ export default function Welcome({ recents, onOpenPicker, onOpenRecent, onClearRe
           <span>本地优先 · 零账号</span>
           <span className="welcome-foot-right">
             <ThemeMenu variant="chip" placement="up" />
-            <span>v1.10.0</span>
+            <span>v1.14.0</span>
           </span>
         </div>
       </aside>

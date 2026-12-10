@@ -60,6 +60,7 @@ pub fn run() {
             pages::apply_page_plan,
             pages::extract_pages,
             pages::merge_documents,
+            copy_text,
             pages::split_document,
             pages::crop_pages,
             pages::rotate_pages,
@@ -970,3 +971,9 @@ mod annotations {
         }
     }
 } // mod annotations
+
+#[tauri::command]
+fn copy_text(text: String) -> Result<(), String> {
+    let mut clipboard = arboard::Clipboard::new().map_err(|error| error.to_string())?;
+    clipboard.set_text(text).map_err(|error| error.to_string())
+}
