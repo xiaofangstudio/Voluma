@@ -107,7 +107,7 @@ export default function App() {
           name: baseName(path),
           data,
           startPage: seed?.lastPage ?? 1,
-          startZoom: seed?.zoom ?? 100,
+          startZoom: seed?.zoom ?? "fit",
           password,
         });
         setPhase("viewer");
@@ -145,7 +145,7 @@ export default function App() {
         name: baseName(file.name),
         data,
         startPage: 1,
-        startZoom: 100,
+        startZoom: "fit",
       });
       setPhase("viewer");
     } catch (err) {
