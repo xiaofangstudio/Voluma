@@ -73,6 +73,7 @@ fn export_doc(doc: &mut Document, dest: &Path) -> Result<(usize, u64), String> {
     doc.prune_objects();
 
     let tmp = temp_path(dest);
+    crate::shrink::compress_plain_streams(&mut *doc);
     doc.save(&tmp).map_err(|e| format!("写入临时文件失败：{e}"))?;
     let size = std::fs::metadata(&tmp)
         .map_err(|e| format!("读取导出文件失败：{e}"))?

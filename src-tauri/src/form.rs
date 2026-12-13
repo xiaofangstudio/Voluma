@@ -1170,6 +1170,7 @@ fn cjk_content(
 
 fn save_doc(doc: &mut Document, src: &Path, backup: bool) -> Result<u64, String> {
     let tmp = temp_path(src);
+    crate::shrink::compress_plain_streams(&mut *doc);
     doc.save(&tmp)
         .map_err(|e| format!("写入临时文件失败：{e}"))?;
     let written = std::fs::metadata(&tmp).map_err(|e| e.to_string())?.len();
@@ -1188,6 +1189,7 @@ fn save_doc(doc: &mut Document, src: &Path, backup: bool) -> Result<u64, String>
 
 fn save_to(doc: &mut Document, dest: &Path) -> Result<u64, String> {
     let tmp = temp_path(dest);
+    crate::shrink::compress_plain_streams(&mut *doc);
     doc.save(&tmp)
         .map_err(|e| format!("写入临时文件失败：{e}"))?;
     let written = std::fs::metadata(&tmp).map_err(|e| e.to_string())?.len();

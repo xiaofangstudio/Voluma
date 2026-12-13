@@ -83,6 +83,7 @@ mod pages;
 mod form;
 mod export;
 mod bookmarks;
+mod shrink;
 
 /* ------------------------------------------------------------------ */
 /* 自带 MCP：同一个 exe 用 --mcp 启动 stdio 服务                         */
@@ -309,6 +310,8 @@ mod annotations {
         let mut doc = Document::load_mem(&bytes).map_err(|e| format!("解析 PDF 失败：{e}"))?;
 
         let count = apply_annotations(&mut doc, &annots)?;
+
+        crate::shrink::compress_plain_streams(&mut doc);
 
         let tmp = temp_path(&src);
         doc.save(&tmp)
