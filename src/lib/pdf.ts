@@ -143,6 +143,7 @@ export async function renderPageInto(
         viewport,
       });
       await textLayer.render();
+      sanitizeTextLayer(textDiv);
     } catch {
       textDiv.remove();
     }
@@ -151,6 +152,26 @@ export async function renderPageInto(
 
   page.cleanup();
   return { width, height, viewport };
+}
+
+/**
+ * PDF 里有些子集字体会把字形映射到 0x00–0x1F 控制区（屏幕上正常，复制/搜索却是乱码）。
+ * 这里统一清洗：去掉控制字符与私用区乱码，保留常规空白，避免复制和搜索出来一堆方块。
+ */
+export function cleanPdfText(value: string): string {
+  return value
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g, "")
+    .replace(/[\uE000-\uF8FF\uFFF0-\uFFFF]/g, "")
+    .replace(/\uFFFD/g, "");
+}
+
+/** 把文本层 span 里的控制字符就地清掉，保证选中复制的是干净文字。 */
+export function sanitizeTextLayer(root: HTMLElement) {
+  root.querySelectorAll<HTMLElement>("span").forEach((span) => {
+    const text = span.textContent ?? "";
+    const clean = cleanPdfText(text);
+    if (clean !== text) span.textContent = clean;
+  });
 }
 
 /** 按文本层 span 做搜索高亮；当前页使用更重的颜色 */
@@ -211,9 +232,10 @@ export async function pageText(
     .join(" ")
     .replace(/\s+/g, " ")
     .trim();
+  const cleaned = cleanPdfText(text).trim();
   page.cleanup();
-  cache.set(n, text);
-  return text;
+  cache.set(n, cleaned);
+  return cleaned;
 }
 
 export async function searchDocument(
@@ -306,7 +328,7 @@ export async function extractDocumentText(
     let line = "";
     for (const raw of content.items as Array<{ str?: string; hasEOL?: boolean }>) {
       if (typeof raw.str !== "string") continue;
-      line += raw.str;
+      line += cleanPdfText(raw.str);
       if (raw.hasEOL) {
         lines.push(line.trimEnd());
         line = "";
